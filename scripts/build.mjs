@@ -1,0 +1,12 @@
+import { readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
+const assets={};
+for(const [route,file] of Object.entries(files))assets[route]={body:await readFile(`public/${file}`,'utf8'),type:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8'};
+await rm('dist',{recursive:true,force:true});
+await mkdir('dist/server',{recursive:true});
+await mkdir('dist/.openai',{recursive:true});
+const worker=await readFile('server/worker.js','utf8');
+await writeFile('dist/server/index.js',worker.replace('const assets = {};',`const assets = ${JSON.stringify(assets)};`));
+await cp('.openai/hosting.json','dist/.openai/hosting.json');
+await cp('drizzle','dist/.openai/drizzle',{recursive:true});
+console.log('Worker, page assets, and database migrations built.');
