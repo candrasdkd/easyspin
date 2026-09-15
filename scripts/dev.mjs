@@ -10,6 +10,7 @@ const server=createServer(async(req,res)=>{
     if(files[url.pathname]){const [file,type]=files[url.pathname];res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-cache'});res.end(await readFile(`public/${file}`));return;}
     const chunks=[];for await(const chunk of req)chunks.push(chunk);
     const request=new Request(url,{method:req.method,headers:req.headers,...req.method==='GET'||req.method==='HEAD'?{}:{body:Buffer.concat(chunks)}});
+    const { default: worker } = await import(`../server/worker.js?t=${Date.now()}`);
     const result=await worker.fetch(request,{DB:db,LOCAL_PREVIEW_USER:'local-preview'});
     res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()));
   }catch(error){console.error(error);res.writeHead(500);res.end('Preview unavailable');}

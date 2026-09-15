@@ -4,10 +4,29 @@ export class LocalD1 {
   constructor(filename=':memory:'){
     this.db=new DatabaseSync(filename);
     this.db.exec('CREATE TABLE IF NOT EXISTS _preview_migrations (name TEXT PRIMARY KEY)');
-    for(const file of readdirSync('drizzle').filter(name=>name.endsWith('.sql')).sort()){
-      if(this.db.prepare('SELECT name FROM _preview_migrations WHERE name = ?').get(file))continue;
-      this.db.exec(readFileSync(`drizzle/${file}`,'utf8'));
-      this.db.prepare('INSERT INTO _preview_migrations (name) VALUES (?)').run(file);
+    try {
+      for(const file of readdirSync('drizzle').filter(name=>name.endsWith('.sql')).sort()){
+        if(this.db.prepare('SELECT name FROM _preview_migrations WHERE name = ?').get(file))continue;
+        this.db.exec(readFileSync(`drizzle/${file}`,'utf8'));
+        this.db.prepare('INSERT INTO _preview_migrations (name) VALUES (?)').run(file);
+      }
+    } catch {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS wheel_history (
+          id text PRIMARY KEY NOT NULL,
+          user_id text NOT NULL,
+          results text NOT NULL,
+          created_at text NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_wheel_history_user_date ON wheel_history (user_id, created_at);
+        CREATE TABLE IF NOT EXISTS wheel_state (
+          user_id text PRIMARY KEY NOT NULL,
+          items text NOT NULL,
+          count integer NOT NULL,
+          revision integer DEFAULT 0 NOT NULL,
+          pending text
+        );
+      `);
     }
   }
   prepare(sql){

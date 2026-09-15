@@ -2,8 +2,9 @@ const assets = {};
 const defaults=['Kopi susu','Matcha','Cokelat','Es teh','Jus jeruk','Americano','Taro','Lemon tea','Boba','Susu stroberi'];
 const response=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 class AppError extends Error { constructor(message,status=400){super(message);this.status=status;} }
+const MAX_ITEMS = 1000;
 function validateItems(input){
-  if(!Array.isArray(input)||input.length>100||input.some(x=>typeof x!=='string'||Array.from(x.trim()).length>80))throw new AppError('Daftar maksimal 100 item, masing-masing maksimal 80 karakter.');
+  if(!Array.isArray(input)||input.length>MAX_ITEMS||input.some(x=>typeof x!=='string'||Array.from(x.trim()).length>80))throw new AppError(`Daftar maksimal ${MAX_ITEMS} item, masing-masing maksimal 80 karakter.`);
   const seen=new Set();return input.map(x=>x.trim()).filter(x=>{const key=x.toLocaleLowerCase('id');if(!x||seen.has(key))return false;seen.add(key);return true;});
 }
 function randomInt(max){const b=new Uint32Array(1);const limit=Math.floor(4294967296/max)*max;do{crypto.getRandomValues(b);}while(b[0]>=limit);return b[0]%max;}
@@ -26,7 +27,7 @@ async function api(request,env,path){
   if(request.method==='GET'&&path==='/api/state')return response(await state(env.DB,user));
   if(request.method!=='POST')return response({error:'Metode tidak didukung.'},405);
   const origin=request.headers.get('Origin');if(origin&&origin!==new URL(request.url).origin)return response({error:'Permintaan tidak diizinkan.'},403);
-  let body;try{const text=await request.text();if(text.length>24000)throw new Error();body=JSON.parse(text);if(!body||typeof body!=='object'||Array.isArray(body))throw new Error();}catch{throw new AppError('Permintaan tidak valid.');}
+  let body;try{const text=await request.text();if(text.length>200000)throw new Error();body=JSON.parse(text);if(!body||typeof body!=='object'||Array.isArray(body))throw new Error();}catch{throw new AppError('Permintaan tidak valid.');}
   const current=await state(env.DB,user);
   if(path==='/api/configure'){
     requireIdle(current);requireRevision(current,body);
@@ -58,6 +59,66 @@ async function api(request,env,path){
       env.DB.prepare('UPDATE wheel_state SET items = ?, count = ?, pending = NULL, revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(JSON.stringify(remaining),Math.max(1,Math.min(current.count,remaining.length)),user,current.revision)
     ]);
     if(batch[1].meta.changes!==1)throw new AppError('Hasil sudah berubah. Muat ulang halaman.',409);
+  }else if(path==='/api/rollback'){
+    requireIdle(current);requireRevision(current,body);
+    let itemsToRestore=[];
+    const statements=[];
+    if(body.all){
+      const historyRows=await env.DB.prepare('SELECT id, results FROM wheel_history WHERE user_id = ?').bind(user).all();
+      for(const row of historyRows.results){
+        try{const list=JSON.parse(row.results);if(Array.isArray(list))itemsToRestore.push(...list);}catch{}
+      }
+      if(itemsToRestore.length){
+        statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE user_id = ?').bind(user));
+      }
+    }else if(typeof body.roundId==='string'){
+      const roundRow=await env.DB.prepare('SELECT id, results FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user).first();
+      if(!roundRow)throw new AppError('Riwayat putaran tidak ditemukan atau sudah di-rollback.',404);
+      let roundResults=[];
+      try{roundResults=JSON.parse(roundRow.results);}catch{}
+      if(typeof body.item==='string'){
+        const target=body.item;
+        const idx=roundResults.indexOf(target);
+        if(idx===-1)throw new AppError('Item tidak ditemukan di riwayat putaran ini.',404);
+        itemsToRestore=[target];
+        const remainingRoundResults=roundResults.filter((_,i)=>i!==idx);
+        if(remainingRoundResults.length===0){
+          statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+        }else{
+          statements.push(env.DB.prepare('UPDATE wheel_history SET results = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(remainingRoundResults),body.roundId,user));
+        }
+      }else{
+        itemsToRestore=roundResults;
+        statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+      }
+    }else{
+      throw new AppError('Permintaan rollback tidak valid.');
+    }
+    const combined=[...current.items];
+    const seen=new Set(combined.map(x=>x.toLocaleLowerCase('id')));
+    for(const item of itemsToRestore){
+      const key=item.toLocaleLowerCase('id');
+      if(!seen.has(key)){seen.add(key);combined.push(item);}
+    }
+    if(combined.length>MAX_ITEMS)throw new AppError(`Daftar melebihi kapasitas maksimal ${MAX_ITEMS} item.`);
+    statements.push(env.DB.prepare('UPDATE wheel_state SET items = ?, count = ?, revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(JSON.stringify(combined),Math.max(1,Math.min(current.count,combined.length)),user,current.revision));
+    const batch=await env.DB.batch(statements);
+    if(batch[batch.length-1].meta.changes!==1)throw new AppError('Daftar berubah di halaman lain. Muat ulang untuk melanjutkan.',409);
+  }else if(path==='/api/clear-history'){
+    requireIdle(current);requireRevision(current,body);
+    const statements=[];
+    if(body.all){
+      statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE user_id = ?').bind(user));
+    }else if(typeof body.roundId==='string'){
+      const roundRow=await env.DB.prepare('SELECT id FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user).first();
+      if(!roundRow)throw new AppError('Riwayat putaran tidak ditemukan atau sudah dihapus.',404);
+      statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+    }else{
+      throw new AppError('Permintaan hapus riwayat tidak valid.');
+    }
+    statements.push(env.DB.prepare('UPDATE wheel_state SET revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(user,current.revision));
+    const batch=await env.DB.batch(statements);
+    if(batch[batch.length-1].meta.changes!==1)throw new AppError('Daftar berubah di halaman lain. Muat ulang untuk melanjutkan.',409);
   }else{return response({error:'Halaman tidak ditemukan.'},404);}
   return response(await state(env.DB,user));
 }

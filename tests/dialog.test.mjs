@@ -55,5 +55,13 @@ test('all results appear together; every close route archives, and a failed save
   let prevented=false;elements['result-dialog'].listeners.cancel({preventDefault(){prevented=true;}});
   await until(()=>!elements['result-dialog'].open);
   assert(prevented);assert.equal(read().items.length,6);assert.equal(read().history.length,2);
+  assert.equal(elements['clear-history'].hidden, false, 'clear-history button must be visible when history exists');
+  await elements['clear-history'].listeners.click();
+  assert.equal(elements['clear-confirm-dialog'].open, true, 'clear confirmation modal must open');
+  await elements['do-clear-btn'].listeners.click();
+  await until(() => read().history.length === 0);
+  assert.equal(read().items.length, 6, 'clear-history must not restore winners to wheel');
+  assert.equal(elements['clear-history'].hidden, true, 'clear-history button must be hidden when history is empty');
+  assert.equal(elements['rollback-all'].hidden, true, 'rollback-all button must be hidden when history is empty');
   db.close();
 });
