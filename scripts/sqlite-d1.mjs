@@ -1,7 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 export class LocalD1 {
   constructor(filename=':memory:'){
+    if(filename!==':memory:')mkdirSync(dirname(filename),{recursive:true});
     this.db=new DatabaseSync(filename);
     this.db.exec('CREATE TABLE IF NOT EXISTS _preview_migrations (name TEXT PRIMARY KEY)');
     try {

@@ -1,7 +1,8 @@
-import { readFile, writeFile, mkdir, rm, cp } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rm, cp, readdir } from 'node:fs/promises';
 const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css'};
 const assets={};
 for(const [route,file] of Object.entries(files))assets[route]={body:await readFile(`public/${file}`,'utf8'),type:file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'application/javascript; charset=utf-8'};
+for(const file of await readdir('public/fonts'))if(file.endsWith('.woff2'))assets[`/fonts/${file}`]={body:await readFile(`public/fonts/${file}`,'base64'),base64:true,type:'font/woff2'};
 await rm('dist',{recursive:true,force:true});
 await mkdir('dist/server',{recursive:true});
 await mkdir('dist/.openai',{recursive:true});

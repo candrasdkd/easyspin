@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import worker from '../server/worker.js';
 import {LocalD1} from '../scripts/sqlite-d1.mjs';
 
-test('fullscreen presentation mode toggles correctly via button, exit button, and WebMCP tool', async () => {
+test('fullscreen presentation mode toggles correctly via button, keyboard, and WebMCP tool', async () => {
   const db = new LocalD1();
   const registry = new Map();
   const animations = [];
@@ -87,12 +87,6 @@ test('fullscreen presentation mode toggles correctly via button, exit button, an
     return e;
   });
 
-  const fsPresets = [1, 3, 5, 10].map(count => {
-    const e = new Element();
-    e.dataset.fsCount = String(count);
-    return e;
-  });
-
   const body = new Element();
   const globalListeners = {};
 
@@ -110,7 +104,6 @@ test('fullscreen presentation mode toggles correctly via button, exit button, an
     },
     querySelectorAll: selector => {
       if (selector === '[data-count]') return presets;
-      if (selector === '[data-fs-count]') return fsPresets;
       return [];
     },
     body,
@@ -158,22 +151,17 @@ test('fullscreen presentation mode toggles correctly via button, exit button, an
 
   // Initial state: not in fullscreen
   assert.equal(body.classes.has('is-fullscreen'), false);
-  assert.equal(elements['fullscreen-text'].textContent, 'Layar penuh');
-  assert.equal(elements['exit-fullscreen'].hidden, true);
-  assert.equal(elements['fs-count-group'].hidden, true);
+  assert.match(html, /id="fullscreen-text">Layar penuh</);
 
   // Click fullscreen button to enter fullscreen
   elements['fullscreen-toggle'].listeners.click();
   assert.equal(body.classes.has('is-fullscreen'), true);
-  assert.equal(elements['fullscreen-text'].textContent, 'Keluar');
-  assert.equal(elements['exit-fullscreen'].hidden, false);
-  assert.equal(elements['fs-count-group'].hidden, false);
+  assert.equal(elements['fullscreen-text'].textContent, 'Keluar layar penuh');
 
-  // Click exit button to leave fullscreen
-  elements['exit-fullscreen'].listeners.click();
+  // The same button leaves fullscreen
+  elements['fullscreen-toggle'].listeners.click();
   assert.equal(body.classes.has('is-fullscreen'), false);
   assert.equal(elements['fullscreen-text'].textContent, 'Layar penuh');
-  assert.equal(elements['exit-fullscreen'].hidden, true);
 
   // Keyboard shortcut: Press F to toggle fullscreen
   globalListeners.keydown({ key: 'f' });
@@ -195,13 +183,13 @@ test('fullscreen presentation mode toggles correctly via button, exit button, an
 
   // Test sound toggle button
   assert(elements['sound-toggle'], 'sound-toggle button must exist');
-  assert.equal(elements['sound-text'].textContent, 'Suara');
+  assert.equal(elements['sound-text'].textContent, 'Suara nyala');
+  assert.equal(elements['sound-toggle'].attributes['aria-pressed'], 'true');
   elements['sound-toggle'].listeners.click();
-  assert.equal(elements['sound-text'].textContent, 'Hening');
-  assert.equal(elements['sound-icon'].textContent, '🔇');
+  assert.equal(elements['sound-text'].textContent, 'Suara mati');
+  assert.equal(elements['sound-toggle'].attributes['aria-pressed'], 'false');
   elements['sound-toggle'].listeners.click();
-  assert.equal(elements['sound-text'].textContent, 'Suara');
-  assert.equal(elements['sound-icon'].textContent, '🔊');
+  assert.equal(elements['sound-text'].textContent, 'Suara nyala');
 
   db.close();
 });

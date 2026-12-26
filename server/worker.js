@@ -20,6 +20,8 @@ async function saveState(db,user,current,items,count,pending){
   const changed=await db.prepare('UPDATE wheel_state SET items = ?, count = ?, pending = ?, revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(JSON.stringify(items),count,pending?JSON.stringify(pending):null,user,current.revision).run();
   if(changed.meta.changes!==1)throw new AppError('Daftar berubah di halaman lain. Muat ulang untuk melanjutkan.',409);
 }
+// Riwayat hanya boleh berubah kalau revisi masih sama; tanpa ini, DELETE tetap ter-commit walau UPDATE wheel_state gagal.
+const IF_CURRENT='EXISTS (SELECT 1 FROM wheel_state WHERE user_id = ? AND revision = ?)';
 async function api(request,env,path){
   const user=request.headers.get('oai-authenticated-user-id')||env.LOCAL_PREVIEW_USER;
   if(!user)return response({error:'Masuk ke akunmu untuk membuka roda dan riwayat.'},401);
@@ -59,6 +61,13 @@ async function api(request,env,path){
       env.DB.prepare('UPDATE wheel_state SET items = ?, count = ?, pending = NULL, revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(JSON.stringify(remaining),Math.max(1,Math.min(current.count,remaining.length)),user,current.revision)
     ]);
     if(batch[1].meta.changes!==1)throw new AppError('Hasil sudah berubah. Muat ulang halaman.',409);
+  }else if(path==='/api/cancel'){
+    if(typeof body.roundId!=='string')throw new AppError('Identitas hasil tidak valid.');
+    const archived=await env.DB.prepare('SELECT id FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user).first();
+    if(archived)throw new AppError('Hasil ini sudah tersimpan di daftar pemenang. Muat ulang halaman.',409);
+    if(!current.pending)return response(current);
+    if(current.pending.id!==body.roundId)throw new AppError('Hasil putaran tidak ditemukan. Muat ulang halaman.',409);
+    await saveState(env.DB,user,current,current.items,current.count,null);
   }else if(path==='/api/rollback'){
     requireIdle(current);requireRevision(current,body);
     let itemsToRestore=[];
@@ -69,7 +78,7 @@ async function api(request,env,path){
         try{const list=JSON.parse(row.results);if(Array.isArray(list))itemsToRestore.push(...list);}catch{}
       }
       if(itemsToRestore.length){
-        statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE user_id = ?').bind(user));
+        statements.push(env.DB.prepare(`DELETE FROM wheel_history WHERE user_id = ? AND ${IF_CURRENT}`).bind(user,user,current.revision));
       }
     }else if(typeof body.roundId==='string'){
       const roundRow=await env.DB.prepare('SELECT id, results FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user).first();
@@ -83,13 +92,13 @@ async function api(request,env,path){
         itemsToRestore=[target];
         const remainingRoundResults=roundResults.filter((_,i)=>i!==idx);
         if(remainingRoundResults.length===0){
-          statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+          statements.push(env.DB.prepare(`DELETE FROM wheel_history WHERE id = ? AND user_id = ? AND ${IF_CURRENT}`).bind(body.roundId,user,user,current.revision));
         }else{
-          statements.push(env.DB.prepare('UPDATE wheel_history SET results = ? WHERE id = ? AND user_id = ?').bind(JSON.stringify(remainingRoundResults),body.roundId,user));
+          statements.push(env.DB.prepare(`UPDATE wheel_history SET results = ? WHERE id = ? AND user_id = ? AND ${IF_CURRENT}`).bind(JSON.stringify(remainingRoundResults),body.roundId,user,user,current.revision));
         }
       }else{
         itemsToRestore=roundResults;
-        statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+        statements.push(env.DB.prepare(`DELETE FROM wheel_history WHERE id = ? AND user_id = ? AND ${IF_CURRENT}`).bind(body.roundId,user,user,current.revision));
       }
     }else{
       throw new AppError('Permintaan rollback tidak valid.');
@@ -108,17 +117,24 @@ async function api(request,env,path){
     requireIdle(current);requireRevision(current,body);
     const statements=[];
     if(body.all){
-      statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE user_id = ?').bind(user));
+      statements.push(env.DB.prepare(`DELETE FROM wheel_history WHERE user_id = ? AND ${IF_CURRENT}`).bind(user,user,current.revision));
     }else if(typeof body.roundId==='string'){
       const roundRow=await env.DB.prepare('SELECT id FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user).first();
       if(!roundRow)throw new AppError('Riwayat putaran tidak ditemukan atau sudah dihapus.',404);
-      statements.push(env.DB.prepare('DELETE FROM wheel_history WHERE id = ? AND user_id = ?').bind(body.roundId,user));
+      statements.push(env.DB.prepare(`DELETE FROM wheel_history WHERE id = ? AND user_id = ? AND ${IF_CURRENT}`).bind(body.roundId,user,user,current.revision));
     }else{
       throw new AppError('Permintaan hapus riwayat tidak valid.');
     }
     statements.push(env.DB.prepare('UPDATE wheel_state SET revision = revision + 1 WHERE user_id = ? AND revision = ?').bind(user,current.revision));
     const batch=await env.DB.batch(statements);
     if(batch[batch.length-1].meta.changes!==1)throw new AppError('Daftar berubah di halaman lain. Muat ulang untuk melanjutkan.',409);
+  }else if(path==='/api/reset'){
+    requireIdle(current);requireRevision(current,body);
+    const batch=await env.DB.batch([
+      env.DB.prepare(`DELETE FROM wheel_history WHERE user_id = ? AND ${IF_CURRENT}`).bind(user,user,current.revision),
+      env.DB.prepare("UPDATE wheel_state SET items = '[]', revision = revision + 1 WHERE user_id = ? AND revision = ?").bind(user,current.revision),
+    ]);
+    if(batch[1].meta.changes!==1)throw new AppError('Daftar berubah di halaman lain. Muat ulang untuk melanjutkan.',409);
   }else{return response({error:'Halaman tidak ditemukan.'},404);}
   return response(await state(env.DB,user));
 }
@@ -127,6 +143,7 @@ export default {
     const path=new URL(request.url).pathname;
     if(path.startsWith('/api/')){try{return await api(request,env,path);}catch(error){if(!(error instanceof AppError))console.error('Wheel storage failure:',error);return response({error:error instanceof AppError?error.message:'Belum bisa menyimpan perubahan. Coba lagi; item dan hasilmu tetap aman.'},error.status||503);}}
     const asset=assets[path];if(!asset)return new Response('Not found',{status:404});
-    return new Response(asset.body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
+    const body=asset.base64?Uint8Array.from(atob(asset.body),char=>char.charCodeAt(0)):asset.body;
+    return new Response(body,{headers:{'Content-Type':asset.type,'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'}});
   }
 };

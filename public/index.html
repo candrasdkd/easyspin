@@ -3,168 +3,156 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111613">
-  <title>putar. — Pengundian Doorprize Acara</title>
-  <meta name="description" content="Aplikasi pengundian doorprize acara. Masukkan nomor kupon atau nama peserta, putar roda undian, dan tentukan pemenang hadiah secara adil dan transparan.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23111613'/%3E%3Ccircle cx='32' cy='34' r='22' fill='%23c7f780'/%3E%3Cpath d='M32 12v22L13 45M32 34l19 11' fill='none' stroke='%23111613' stroke-width='3'/%3E%3Ccircle cx='32' cy='34' r='6' fill='%23111613'/%3E%3Cpath d='m25 4 7 14 7-14' fill='white'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#c9301a">
+  <title>putar. — Undian doorprize</title>
+  <meta name="description" content="Undian doorprize untuk acaramu. Masukkan nomor kupon atau nama peserta, putar roda, dan umumkan pemenangnya.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-32 -32 64 64'%3E%3Ccircle r='32' fill='%235a1209'/%3E%3Ccircle r='26' fill='%23fff1d0'/%3E%3Cpath d='M0 0V-26A26 26 0 0 1 26 0ZM0 0V26A26 26 0 0 1-26 0Z' fill='%23c9301a'/%3E%3Cpath d='M0 0H26A26 26 0 0 1 0 26ZM0 0H-26A26 26 0 0 1 0-26Z' fill='%23f7b92c'/%3E%3Ccircle r='8' fill='%23fff1d0' stroke='%235a1209' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="preload" href="/fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/barlow-condensed-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="/" aria-label="putar. beranda"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><path d="M16 3v13L5 22M16 16l11 6"/><circle cx="16" cy="16" r="3"/></svg>putar<span>.</span></a>
-    <span class="header-note">Penarikan hadiah doorprize transparan, adil, dan meriah.</span>
-    <span class="tool-tag">DOORPRIZE ACARA</span>
-  </header>
-
   <main>
-    <div class="page-heading">
-      <div>
-        <p class="eyebrow">PENGUNDIAN DOORPRIZE ACARA</p>
-        <h1>Tentukan pemenang doorprize<span>.</span></h1>
+    <section class="stage" aria-label="Panggung undian">
+      <div class="awning" aria-hidden="true"></div>
+      <div id="connection-error" class="connection-error" role="alert" hidden><span id="connection-message"></span><button id="retry-load" type="button">Coba lagi</button></div>
+
+      <div class="stage-side">
+        <div class="stage-intro">
+          <input id="event-name" class="event-name" type="text" maxlength="60" placeholder="Tulis nama acara di sini" aria-label="Nama acara" autocomplete="off" spellcheck="false">
+          <h1>Siapa yang beruntung?</h1>
+        </div>
+
+        <div class="stage-controls">
+          <div class="count-control" role="group" aria-labelledby="count-label">
+            <span id="count-label" class="count-label">Jumlah pemenang</span>
+            <div class="count-row">
+              <button type="button" class="chip" data-count="1" aria-pressed="true">1</button>
+              <button type="button" class="chip" data-count="3" aria-pressed="false">3</button>
+              <button type="button" class="chip" data-count="5" aria-pressed="false">5</button>
+              <button type="button" class="chip" data-count="10" aria-pressed="false">10</button>
+              <span class="stepper"><button type="button" id="decrease" aria-label="Kurangi jumlah pemenang">−</button><input id="result-count" aria-label="Jumlah pemenang, 1 sampai 10" type="number" min="1" max="10" value="1"><button type="button" id="increase" aria-label="Tambah jumlah pemenang">+</button></span>
+            </div>
+          </div>
+          <div class="spin-block">
+            <button class="spin-button" id="spin-button" type="button" disabled><span id="spin-label">Putar!</span><kbd id="spin-kbd-hint">Spasi</kbd></button>
+            <p class="spin-status" id="spin-status" role="status">Memuat daftar kupon…</p>
+          </div>
+          <div class="stage-tools">
+            <div class="mode-switch" id="mode-switch" role="group" aria-label="Cara mengundi">
+              <button id="mode-wheel" type="button" aria-pressed="true">Roda</button>
+              <button id="mode-slot" type="button" aria-pressed="false">Rol kupon</button>
+            </div>
+            <a class="tool" id="wheel-count" href="#kupon">10 kupon</a>
+            <button id="sound-toggle" class="tool" type="button" aria-pressed="true"><span id="sound-text">Suara nyala</span></button>
+            <button id="fullscreen-toggle" class="tool" type="button" title="Tombol pintas: F"><span id="fullscreen-text">Layar penuh</span></button>
+          </div>
+        </div>
       </div>
-      <p>Masukkan nomor kupon atau nama peserta. Tentukan jumlah pemenang.<br> Putar undian untuk menentukan penerima hadiah!</p>
-    </div>
-    <div id="connection-error" class="connection-error" role="alert" hidden><span id="connection-message"></span><button id="retry-load" class="secondary-button">Coba lagi</button></div>
-    <div class="workspace">
-      <section class="play-panel" aria-label="Roda undian doorprize">
-        <div class="play-top">
-          <div class="play-top-left">
-            <div class="mode-switch-group" role="tablist" aria-label="Mode tampilan undian">
-              <button id="mode-wheel" class="mode-btn active" role="tab" aria-selected="true" type="button"><span class="mode-icon">🎡</span> Roda Undian</button>
-              <button id="mode-slot" class="mode-btn" role="tab" aria-selected="false" type="button"><span class="mode-icon">🎟️</span> Rol Kupon</button>
-            </div>
-            <div id="fs-count-group" class="fs-count-group" hidden aria-label="Pilih jumlah pemenang layar penuh">
-              <span class="fs-count-label">Pemenang:</span>
-              <div class="fs-presets">
-                <button type="button" class="fs-preset active" data-fs-count="1">1</button>
-                <button type="button" class="fs-preset" data-fs-count="3">3</button>
-                <button type="button" class="fs-preset" data-fs-count="5">5</button>
-                <button type="button" class="fs-preset" data-fs-count="10">10</button>
-              </div>
-            </div>
-          </div>
-          <div class="play-top-right">
-            <span class="pill" id="wheel-count">10 kupon</span>
-            <button id="sound-toggle" class="sound-btn" type="button" aria-label="Nyalakan atau matikan suara undian" title="Suara efek undian (Klik untuk hening/suara)"><span id="sound-icon" class="sound-icon">🔊</span><span id="sound-text" class="sound-text">Suara</span></button>
-            <button id="fullscreen-toggle" class="fullscreen-btn" type="button" aria-label="Mode layar penuh" title="Layar penuh (Tekan F)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4"/></svg><span id="fullscreen-text">Layar penuh</span></button>
-            <button id="exit-fullscreen" class="exit-fullscreen-btn" hidden type="button" aria-label="Keluar layar penuh" title="Keluar layar penuh (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3v4H3M13 3v4h4M7 17v-4H3M13 17v-4h4"/></svg><span>Keluar [Esc]</span></button>
-          </div>
-        </div>
-        <div class="stage-banner" id="stage-banner">
-          <span class="stage-badge">✨ PANGGUNG DOORPRIZE ACARA</span>
-          <h2 class="stage-title">Siapakah Pemenang Berikutnya?</h2>
-        </div>
+
+      <div class="stage-machine">
         <div class="wheel-stage" id="wheel-stage">
-          <div class="wheel-halo"></div>
-          <div class="wheel-shell"><svg id="wheel" viewBox="0 0 500 500" role="img" aria-label="Roda undian berisi 10 kupon peserta"></svg><div class="wheel-center"><span>putar<span class="mint">.</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 8a8 8 0 1 0 1 8M19 3v5h-5"/></svg></div></div>
-          <div class="pointer" aria-hidden="true"><svg viewBox="0 0 40 48"><path d="M5 4Q20-2 35 4L23 40Q20 47 17 40Z"/></svg></div>
+          <svg id="wheel-rim" class="wheel-rim" viewBox="-250 -250 500 500" aria-hidden="true"></svg>
+          <svg id="wheel" class="wheel" viewBox="-250 -250 500 500" role="img" aria-label="Roda undian"></svg>
+          <svg class="wheel-hub" viewBox="-54 -54 108 108" aria-hidden="true"><circle r="50" fill="#5a1209"/><circle r="43" fill="#fff1d0"/><path d="M0-29 6.9-9.7 27.6-9 11.3 3.7 17 23.5 0 11.8-17 23.5-11.3 3.7-27.6-9-6.9-9.7Z" fill="#c9301a"/></svg>
+          <svg class="pointer" viewBox="0 0 116 88" aria-hidden="true"><path d="M6 14 70 6 110 44 70 82 6 74Z" fill="#f7b92c" stroke="#5a1209" stroke-width="7" stroke-linejoin="round"/><circle cx="38" cy="44" r="9" fill="#5a1209"/></svg>
         </div>
-        <div class="slot-stage" id="slot-stage" hidden aria-label="Panggung undian rol kupon">
+        <div class="slot-stage" id="slot-stage" hidden aria-label="Rol kupon">
           <div class="slot-casing">
-            <div class="slot-top-bar">
-              <div class="slot-leds" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-              <span class="slot-title">UNDIAN DOORPRIZE<span class="mint">.</span></span>
-              <div class="slot-leds" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            </div>
             <div class="slot-window" id="slot-window">
-              <div class="slot-payline-marker left" aria-hidden="true">►</div>
+              <div class="slot-payline" aria-hidden="true"></div>
               <div class="slot-reels" id="slot-reels"></div>
-              <div class="slot-payline-marker right" aria-hidden="true">◄</div>
-              <div class="slot-vignette" aria-hidden="true"></div>
-              <div class="slot-payline-beam" aria-hidden="true"></div>
-            </div>
-            <div class="slot-bottom-bar">
-              <span class="slot-subtext">Nomor kupon / peserta di garis tengah adalah pemenang terpilih</span>
+              <div class="slot-fade" aria-hidden="true"></div>
             </div>
           </div>
+          <p class="slot-subtext" id="slot-subtext"></p>
         </div>
-        <div class="spin-status" id="spin-status" role="status">Semua nomor kupon & peserta memiliki peluang menang yang sama.</div>
-        <button class="spin-button" id="spin-button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></svg><span id="spin-label">Putar undian sekarang</span><span id="spin-kbd-hint" class="spin-kbd-hint" hidden>[Spasi]</span><span class="button-arrow" aria-hidden="true">↗</span></button>
-        <p class="spin-note" id="spin-note">1 pemenang hadiah · tanpa pengulangan</p>
-      </section>
-
-      <aside class="settings-panel" aria-label="Pengaturan undian">
-        <section class="count-section">
-          <div class="section-title"><h2>Jumlah pemenang</h2><span class="muted">Maks. 10</span></div>
-          <div class="count-controls">
-            <div class="presets" aria-label="Pilihan cepat jumlah pemenang"><button class="preset active" data-count="1" aria-pressed="true">1<span>pemenang</span></button><button class="preset" data-count="3" aria-pressed="false">3<span>pemenang</span></button><button class="preset" data-count="10" aria-pressed="false">10<span>pemenang</span></button></div>
-            <div class="stepper"><button id="decrease" aria-label="Kurangi jumlah pemenang">−</button><input id="result-count" aria-label="Jumlah pemenang, 1 hingga 10" type="number" min="1" max="10" value="1"><button id="increase" aria-label="Tambah jumlah pemenang">+</button></div>
-          </div>
-          <p class="field-note">Pilih cepat atau atur sendiri 1–10 pemenang sekaligus.</p>
-        </section>
-        <section class="items-section">
-          <div class="section-title"><h2>Daftar kupon / peserta <span class="small-count" id="list-count">10</span></h2><div class="section-actions"><button id="range-toggle" class="text-button" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8"/></svg> 1-200 Buat kupon</button><button id="edit-toggle" class="text-button" type="button">Edit daftar kupon <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m13 3 4 4-9 9-5 1 1-5zM11 5l4 4"/></svg></button></div></div>
-          <div id="item-list" class="item-list"></div>
-          <div id="range-panel" class="range-panel" hidden>
-            <div class="range-panel-header"><label for="range-input">Rentang nomor kupon otomatis</label><span class="range-badge" id="range-badge">200 kupon</span></div>
-            <div class="range-input-wrapper"><input id="range-input" placeholder="Contoh: 1-200 atau Kupon 1-100" value="1-200" spellcheck="false" autocomplete="off" aria-label="Rentang nomor kupon"></div>
-            <div class="range-presets" aria-label="Pilihan cepat rentang kupon"><button type="button" class="range-preset" data-range="1-20">1–20</button><button type="button" class="range-preset" data-range="1-50">1–50</button><button type="button" class="range-preset" data-range="1-100">1–100</button><button type="button" class="range-preset active" data-range="1-200">1–200</button><button type="button" class="range-preset" data-range="1-500">1–500</button></div>
-            <div class="range-actions"><button id="cancel-range" class="secondary-button" type="button">Batal</button><button id="apply-range-append" class="secondary-button" type="button">+ Tambah kupon</button><button id="apply-range-replace" class="small-primary" type="button">Ganti semua (1–200 kupon)</button></div>
-            <p id="range-error" class="error" role="alert"></p>
-          </div>
-          <div id="editor" class="editor" hidden>
-            <label for="items-input">Satu nama / nomor kupon per baris</label>
-            <textarea id="items-input" rows="8" maxlength="100000" spellcheck="false"></textarea>
-            <p class="field-note">Nomor atau nama yang sama dihitung sebagai satu kupon.</p>
-            <div class="editor-actions"><button id="cancel-edit" class="secondary-button" type="button">Batal</button><button id="save-items" class="small-primary" type="button">Simpan daftar kupon</button></div>
-            <p id="edit-error" class="error" role="alert"></p>
-          </div>
-          <form id="add-form" class="add-form"><input id="new-item" aria-label="Nomor kupon atau nama peserta baru" placeholder="Nomor kupon atau nama peserta (contoh: 1-200)…" maxlength="80" autocomplete="off"><button aria-label="Tambah kupon" type="submit">+</button></form>
-          <div id="range-hint" class="range-hint" hidden><span class="range-hint-icon">⚡</span><span>Rentang kupon: <strong id="range-hint-text">1–200 (200 kupon)</strong>. Tekan Enter untuk langsung membuat!</span></div>
-          <p id="input-error" class="error" role="alert"></p>
-        </section>
-        <div class="fair-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 3v6c0 4-5 8-8 9-3-1-8-5-8-9V6zM8 12l3 3 5-6"/></svg><span>Pemenang otomatis dikeluarkan dari kupon tersisa agar tidak menang ganda.</span></div>
-      </aside>
-    </div>
-
-    <section class="results-section" aria-labelledby="history-heading">
-      <div class="results-heading">
-        <div class="history-title-group">
-          <span class="result-icon" aria-hidden="true">↺</span>
-          <h2 id="history-heading">Daftar pemenang doorprize</h2>
-          <span class="small-count" id="history-count">0</span>
-          <button id="rollback-all" class="text-button rollback-all-btn" hidden type="button" title="Kembalikan semua pemenang ke undian"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6H3v4M3 6l4.5 4.5a6 6 0 1 0 1.2-6.5"/></svg> Kembalikan semua ke undian</button>
-          <button id="clear-history" class="text-button clear-history-btn" hidden type="button" title="Hapus daftar riwayat pemenang (tanpa mengembalikan ke undian)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6v10h8V6"/></svg> Hapus riwayat</button>
-        </div>
-        <span class="muted">Kupon & peserta yang sudah memenangkan hadiah</span>
-      </div>
-      <div id="history" class="history-list" aria-live="polite">
-        <div class="empty-results"><p>Belum ada pemenang tercatat.<br><span>Pemenang akan tercatat di sini setelah pop-up undian ditutup.</span></p></div>
       </div>
     </section>
-  </main>
-  <footer><span>putar<span class="mint">.</span> &nbsp; Bikin undian doorprize jadi seru, transparan, dan meriah.</span><span>Tarik hingga 10 pemenang sekaligus.</span></footer>
-  <dialog id="result-dialog" class="result-dialog" aria-labelledby="dialog-heading">
-    <div class="dialog-header">
-      <p class="eyebrow">SELAMAT KEPADA PEMENANG!</p>
-      <button id="close-result-x" class="dialog-x" aria-label="Tutup dan simpan pemenang ke riwayat">×</button>
+
+    <div class="setup">
+      <section class="panel" id="kupon" aria-labelledby="items-heading">
+        <div class="panel-heading">
+          <h2 id="items-heading">Daftar kupon</h2>
+          <span class="badge" id="list-count">10</span>
+          <div class="panel-actions">
+            <button id="range-toggle" class="text-button" type="button">Buat nomor urut</button>
+            <button id="edit-toggle" class="text-button" type="button">Edit sekaligus</button>
+          </div>
+        </div>
+        <form id="add-form" class="add-form">
+          <label for="new-item">Tambah nomor kupon atau nama peserta</label>
+          <div class="add-row"><input id="new-item" placeholder="Rina, atau 001-200" maxlength="80" autocomplete="off" aria-describedby="input-error"><button class="button-primary" type="submit">Tambah</button></div>
+        </form>
+        <p id="range-hint" class="range-hint" hidden>Akan dibuat <strong id="range-hint-text">1 – 200 (200 kupon)</strong></p>
+        <p id="input-error" class="error" role="alert"></p>
+        <div id="range-panel" class="sub-panel" hidden>
+          <div class="sub-panel-heading"><label for="range-input">Nomor urut dari – sampai</label><span class="badge" id="range-badge">200 kupon</span></div>
+          <input id="range-input" placeholder="1-200 atau A001-A200" value="1-200" spellcheck="false" autocomplete="off" aria-describedby="range-error">
+          <div class="range-presets" role="group" aria-label="Pilihan cepat nomor urut"><button type="button" class="range-preset" data-range="1-20">1–20</button><button type="button" class="range-preset" data-range="1-50">1–50</button><button type="button" class="range-preset" data-range="1-100">1–100</button><button type="button" class="range-preset active" data-range="1-200">1–200</button><button type="button" class="range-preset" data-range="1-500">1–500</button></div>
+          <p id="range-error" class="error" role="alert"></p>
+          <div class="button-row"><button id="apply-range-replace" class="button-primary" type="button">Ganti semua (200 kupon)</button><button id="apply-range-append" class="button-secondary" type="button">Tambahkan ke daftar</button><button id="cancel-range" class="text-button" type="button">Batal</button></div>
+        </div>
+        <div id="editor" class="sub-panel" hidden>
+          <label for="items-input">Satu nama atau nomor kupon per baris</label>
+          <textarea id="items-input" rows="12" maxlength="100000" spellcheck="false" aria-describedby="edit-note edit-error"></textarea>
+          <p id="edit-note" class="note">Nama atau nomor yang sama dihitung satu kupon.</p>
+          <p id="edit-error" class="error" role="alert"></p>
+          <div class="button-row"><button id="save-items" class="button-primary" type="button">Simpan daftar</button><button id="cancel-edit" class="text-button" type="button">Batal</button></div>
+        </div>
+        <div id="item-list" class="item-list"></div>
+      </section>
+
+      <section class="panel" id="pemenang" aria-labelledby="history-heading">
+        <div class="panel-heading">
+          <h2 id="history-heading">Pemenang</h2>
+          <span class="badge" id="history-count">0</span>
+          <div class="panel-actions">
+            <button id="rollback-all" class="text-button" hidden type="button">Kembalikan semua</button>
+            <button id="clear-history" class="text-button danger" hidden type="button">Hapus riwayat</button>
+          </div>
+        </div>
+        <p class="note">Kupon yang menang otomatis keluar dari undian.</p>
+        <div id="history" class="history-list"></div>
+      </section>
+
+      <div class="reset" id="reset" hidden>
+        <p class="note">Mau mulai dari kosong? Semua kupon dan pemenang akan dihapus.</p>
+        <button id="reset-all" class="text-button danger" type="button">Hapus semua data</button>
+      </div>
     </div>
-    <h2 id="dialog-heading">Selamat kepada pemenang! 🎉</h2>
+  </main>
+
+  <dialog id="result-dialog" class="result-dialog" aria-labelledby="dialog-heading">
+    <div id="confetti" class="confetti" aria-hidden="true"></div>
+    <h2 id="dialog-heading">Selamat, kamu menang!</h2>
     <div id="dialog-results" class="dialog-results"></div>
     <div class="dialog-footer">
       <p id="dialog-error" class="error" role="alert"></p>
-      <button id="close-results" class="spin-button" autofocus>Simpan ke daftar pemenang</button>
-    </div>
-  </dialog>
-  <dialog id="clear-confirm-dialog" class="confirm-dialog" aria-labelledby="clear-dialog-title">
-    <div class="confirm-card">
-      <div class="confirm-icon-wrap" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-        </svg>
-      </div>
-      <h3 id="clear-dialog-title">Hapus Seluruh Riwayat?</h3>
-      <p class="confirm-desc">
-        Catatan pemenang doorprize akan dibersihkan dari riwayat.<br>
-        Kupon yang sudah menang <strong>tidak akan dikembalikan</strong> ke undian.
-      </p>
-      <div class="confirm-actions">
-        <button id="cancel-clear-btn" type="button" class="confirm-btn-cancel">Batal</button>
-        <button id="do-clear-btn" type="button" class="confirm-btn-danger">Ya, Hapus Riwayat</button>
+      <div class="dialog-actions">
+        <button id="close-results" class="save-winners" type="button" autofocus>Simpan pemenang</button>
+        <button id="discard-results" class="discard-winners" type="button">Batalkan hasil ini</button>
       </div>
     </div>
   </dialog>
-  <div id="confetti" class="confetti" aria-hidden="true"></div>
+
+  <dialog id="clear-confirm-dialog" class="confirm-dialog" aria-labelledby="clear-dialog-title" aria-describedby="clear-dialog-text">
+    <h3 id="clear-dialog-title">Hapus semua riwayat?</h3>
+    <p id="clear-dialog-text">Daftar pemenang akan dikosongkan. Kupon yang sudah menang <strong>tidak kembali</strong> ke undian.</p>
+    <div class="confirm-actions">
+      <button id="cancel-clear-btn" type="button" class="button-secondary">Batal</button>
+      <button id="do-clear-btn" type="button" class="button-danger">Ya, hapus riwayat</button>
+    </div>
+  </dialog>
+
+  <dialog id="ask-dialog" class="confirm-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <h3 id="ask-title">Lanjutkan?</h3>
+    <p id="ask-text"></p>
+    <div class="confirm-actions">
+      <button id="ask-alt" type="button" class="button-secondary">Batal</button>
+      <button id="ask-confirm" type="button" class="button-primary">Lanjutkan</button>
+    </div>
+  </dialog>
 </body>
 </html>

@@ -1,5 +1,7 @@
 'use strict';
-const palette = ['#c9f587','#9dc462','#e5ebcb','#718b53','#b0cf90','#4b6941','#d8e6ac','#91b77a','#e7f6ca','#62834d'];
+const INK = '#3a0f08', CREAM = '#fff1d0', MAROON = '#5a1209';
+// Warna segmen dan warna tulisannya; urutannya menjaga beda terang-gelap antartetangga.
+const palette = [['#12736c',CREAM],['#f7b92c',INK],['#fff1d0',INK],['#1e4e8c',CREAM]];
 const initialItems = ['Kopi susu','Matcha','Cokelat','Es teh','Jus jeruk','Americano','Taro','Lemon tea','Boba','Susu stroberi'];
 const MAX_ITEMS = 1000;
 let items = [];
@@ -15,109 +17,81 @@ let lastResults = [];
 const $ = id => document.getElementById(id);
 const svgNS = 'http://www.w3.org/2000/svg';
 
+function svgNode(tag, attributes){
+  const node = document.createElementNS(svgNS, tag);
+  for(const [name, value] of Object.entries(attributes)) node.setAttribute(name, String(value));
+  return node;
+}
+
+function segmentColors(index){
+  // Segmen terakhir bertetangga dengan segmen pertama; hindari dua warna sama berdampingan.
+  if(items.length > 1 && items.length % 4 === 1 && index === items.length - 1) return palette[1];
+  return palette[index % 4];
+}
+
+function drawRim(){
+  $('wheel-rim').append(svgNode('circle', { r: 247, fill: MAROON }));
+  for(let i = 0; i < 40; i++){
+    const angle = i * 9 * Math.PI / 180;
+    $('wheel-rim').append(svgNode('circle', { class: i % 2 ? 'bulb alt' : 'bulb', cx: (237 * Math.cos(angle)).toFixed(1), cy: (237 * Math.sin(angle)).toFixed(1), r: 4.4, fill: i % 2 ? CREAM : '#f7b92c' }));
+  }
+}
+
+const WHEEL_RADIUS = 227;
+// Kupon ke-0 berada tepat di penunjuk (sisi kiri) saat rotasi 0, dan namanya terbaca mendatar di sana.
 function drawWheel() {
   const wheel = $('wheel');
   wheel.replaceChildren();
   const n = items.length;
-  wheel.setAttribute('aria-label', n <= 40 ? `Roda undian berisi ${n} kupon peserta: ${items.join(', ')}` : `Roda undian berisi ${n} kupon peserta`);
-  if (!n) { const c = document.createElementNS(svgNS,'circle'); c.setAttribute('cx','250'); c.setAttribute('cy','250'); c.setAttribute('r','250'); c.setAttribute('fill','#29352b'); wheel.append(c); return; }
+  wheel.setAttribute('aria-label', n <= 40 ? `Roda undian berisi ${n} kupon: ${items.join(', ')}` : `Roda undian berisi ${n} kupon`);
+  if (n <= 1) wheel.append(svgNode('circle', { r: WHEEL_RADIUS, fill: n ? palette[2][0] : '#e3cd9b' }));
+  if (!n) return;
   const step = 360/n;
-  const strokeWidth = n > 120 ? '0.3' : n > 60 ? '0.6' : '1.1';
-  items.forEach((name,i) => {
-    const start = (-90+i*step)*Math.PI/180;
-    const end = (-90+(i+1)*step)*Math.PI/180;
-    const segment = document.createElementNS(svgNS,n === 1 ? 'circle' : 'path');
-    if (n===1) { segment.setAttribute('cx','250');segment.setAttribute('cy','250');segment.setAttribute('r','250'); }
-    else segment.setAttribute('d', `M250 250 L${250+250*Math.cos(start)} ${250+250*Math.sin(start)} A250 250 0 ${step>180?1:0} 1 ${250+250*Math.cos(end)} ${250+250*Math.sin(end)} Z`);
-    segment.setAttribute('fill',palette[i%palette.length]);
-    segment.setAttribute('stroke','#1e2c1c');segment.setAttribute('stroke-width',strokeWidth);
-    wheel.append(segment);
-    if(n<=40){
-      const text = document.createElementNS(svgNS,'text');
-      const mid = -90+(i+.5)*step;
-      text.setAttribute('transform',`rotate(${mid} 250 250)`);
-      text.setAttribute('x','464');text.setAttribute('y','250');text.setAttribute('text-anchor','end');text.setAttribute('dominant-baseline','middle');
-      text.setAttribute('fill',[3,5,9].includes(i%10)?'#f2f6e9':'#25351e');
-      text.setAttribute('font-size',n>20?'12':n>14?'15':'18');text.setAttribute('font-family','DM Sans, sans-serif');text.setAttribute('font-weight','600');
-      const chars = Array.from(name);text.textContent=chars.length>16?chars.slice(0,15).join('')+'…':name;
-      wheel.append(text);
-    }
+  const labels = items.map(name => { const chars = Array.from(name); return chars.length > 18 ? chars.slice(0,17).join('')+'…' : name; });
+  const longest = Math.max(4, ...labels.map(label => Array.from(label).length));
+  const fontSize = Math.min(24, 2*Math.PI*170/n*.62, 126/(longest*.54)).toFixed(1);
+  const point = degrees => `${(WHEEL_RADIUS*Math.cos(degrees*Math.PI/180)).toFixed(2)} ${(WHEEL_RADIUS*Math.sin(degrees*Math.PI/180)).toFixed(2)}`;
+  labels.forEach((label,i) => {
+    const [fill, ink] = n === 1 ? palette[2] : segmentColors(i);
+    if (n > 1) wheel.append(svgNode('path', { d: `M0 0 L${point(180+(i-.5)*step)} A${WHEEL_RADIUS} ${WHEEL_RADIUS} 0 0 1 ${point(180+(i+.5)*step)} Z`, fill, stroke: MAROON, 'stroke-width': 2 }));
+    const text = svgNode('text', { transform: `rotate(${i*step})`, x: -188, y: 0, 'dominant-baseline': 'central', 'font-size': fontSize, fill: ink });
+    text.textContent = label;
+    wheel.append(text);
   });
-
-  const pegCount = n <= 36 ? Math.max(12, n) : 24;
-  const pegStep = 360 / pegCount;
-  const rimPegsGroup = document.createElementNS(svgNS, 'g');
-  rimPegsGroup.setAttribute('class', 'wheel-pegs');
-
-  const rimCircle = document.createElementNS(svgNS, 'circle');
-  rimCircle.setAttribute('cx', '250');
-  rimCircle.setAttribute('cy', '250');
-  rimCircle.setAttribute('r', '244');
-  rimCircle.setAttribute('fill', 'none');
-  rimCircle.setAttribute('stroke', '#111912');
-  rimCircle.setAttribute('stroke-width', '4');
-  rimPegsGroup.append(rimCircle);
-
-  for (let p = 0; p < pegCount; p++) {
-    const angle = (-90 + p * pegStep) * Math.PI / 180;
-    const px = 250 + 242 * Math.cos(angle);
-    const py = 250 + 242 * Math.sin(angle);
-    const peg = document.createElementNS(svgNS, 'circle');
-    peg.setAttribute('cx', px.toFixed(1));
-    peg.setAttribute('cy', py.toFixed(1));
-    peg.setAttribute('r', '3.5');
-    peg.setAttribute('fill', p % 4 === 0 ? '#c7f780' : '#f0f4ea');
-    peg.setAttribute('stroke', '#162013');
-    peg.setAttribute('stroke-width', '1.2');
-    rimPegsGroup.append(peg);
-  }
-
-  const hubGroup = document.createElementNS(svgNS, 'g');
-  hubGroup.setAttribute('class', 'wheel-hub-accents');
-  const hubCircle = document.createElementNS(svgNS, 'circle');
-  hubCircle.setAttribute('cx', '250');
-  hubCircle.setAttribute('cy', '250');
-  hubCircle.setAttribute('r', '76');
-  hubCircle.setAttribute('fill', 'none');
-  hubCircle.setAttribute('stroke', '#182315');
-  hubCircle.setAttribute('stroke-width', '4');
-  hubGroup.append(hubCircle);
-
-  for (let h = 0; h < 8; h++) {
-    const hAngle = (-90 + h * 45) * Math.PI / 180;
-    const hx = 250 + 76 * Math.cos(hAngle);
-    const hy = 250 + 76 * Math.sin(hAngle);
-    const hDot = document.createElementNS(svgNS, 'circle');
-    hDot.setAttribute('cx', hx.toFixed(1));
-    hDot.setAttribute('cy', hy.toFixed(1));
-    hDot.setAttribute('r', '3');
-    hDot.setAttribute('fill', h % 2 === 0 ? '#c7f780' : '#889f78');
-    hubGroup.append(hDot);
-  }
-
-  wheel.append(rimPegsGroup, hubGroup);
 }
 
 function renderItems() {
   $('item-list').replaceChildren();
   items.forEach((name,i) => {
     const row = document.createElement('div');row.className='item-row';
-    const dot = document.createElement('span');dot.className='item-dot';dot.style.background=palette[i%10];
+    const dot = document.createElement('span');dot.className='item-dot';dot.style.background=segmentColors(i)[0];
     const text=document.createElement('span');text.className='item-name';text.textContent=name;text.title=name;
-    const number=document.createElement('span');number.className='item-index';number.textContent=String(i+1).padStart(2,'0');
     const remove=document.createElement('button');remove.className='remove-item';remove.textContent='×';remove.setAttribute('aria-label',`Hapus ${name}`);remove.addEventListener('click',()=>{if(isLocked())return;updateItems(items.filter((_,index)=>index!==i)).catch(showError);});
-    row.append(dot,text,number,remove);$('item-list').append(row);
+    row.append(dot,text,remove);$('item-list').append(row);
   });
-  if(!items.length){const p=document.createElement('p');p.className='field-note';p.textContent='Daftar kupon masih kosong. Tambahkan kupon pertamamu atau buat rentang angka.';$('item-list').append(p);}
+  if(!items.length){const p=document.createElement('p');p.className='note';p.textContent='Belum ada kupon. Tambahkan satu per satu, atau pakai “Buat nomor urut”.';$('item-list').append(p);}
   $('list-count').textContent=items.length;
   $('wheel-count').textContent=`${items.length} kupon`;
 }
 
 function isLocked(){return loading||saving||spinning||Boolean(pendingRound);}
 
-let userManualMode = null;
+// Di atas 50 kupon nama di roda tidak terbaca, jadi rol selalu dipakai. Sampai 50, panitia boleh memilih.
+const WHEEL_MAX_ITEMS = 50;
+let prefersSlot = false;
 function getEffectiveMode(){
-  return userManualMode || (items.length > 50 ? 'slot' : 'wheel');
+  return prefersSlot || items.length > WHEEL_MAX_ITEMS ? 'slot' : 'wheel';
+}
+
+// Lebih dari 3 pemenang (atau >1 di layar sempit) tidak muat berjajar: pakai kotak satu baris per pemenang.
+const narrowScreen=matchMedia('(max-width:600px)');
+let compactReels=false;
+narrowScreen.addEventListener?.('change',()=>{if(!spinning&&getEffectiveMode()==='slot')renderSlotReels();});
+
+function slotReelItem(name,locked=false){
+  const item=document.createElement('div');item.className=`slot-reel-item${locked?' locked':''}`;
+  const label=document.createElement('span');const length=Array.from(name).length;label.className=`slot-reel-name${length>24?' long':length<=5?' short':''}`;label.textContent=name;
+  item.append(label);return item;
 }
 
 function renderSlotReels(){
@@ -125,7 +99,10 @@ function renderSlotReels(){
   if(!container) return;
   container.replaceChildren();
   const reelCount = Math.min(count, Math.max(1, items.length));
+  compactReels = reelCount > 3 || (reelCount > 1 && narrowScreen.matches);
   container.className = `slot-reels count-${reelCount > 3 ? 'many' : reelCount}`;
+  $('slot-window').classList.toggle('compact', compactReels);
+  $('slot-subtext').textContent = compactReels ? 'Saat rol berhenti, setiap kotak berisi satu pemenang' : 'Pemenang adalah kupon di garis kuning saat rol berhenti';
 
   for(let r = 0; r < reelCount; r++){
     const reel = document.createElement('div');
@@ -139,18 +116,9 @@ function renderSlotReels(){
     const topIdx = items.length ? (centerIdx - 1 + items.length) % items.length : 0;
     const bottomIdx = items.length ? (centerIdx + 1) % items.length : 0;
 
-    const displayItems = [
-      items[topIdx] || '—',
-      items[centerIdx] || (items.length ? items[0] : '—'),
-      items[bottomIdx] || '—'
-    ];
-
-    displayItems.forEach((name, idx) => {
-      const itemDiv = document.createElement('div');
-      itemDiv.className = `slot-reel-item${idx === 1 ? ' locked' : ''}`;
-      itemDiv.textContent = name;
-      strip.append(itemDiv);
-    });
+    const centerName = items[centerIdx] || '—';
+    if(compactReels) strip.append(slotReelItem(centerName));
+    else strip.append(slotReelItem(items[topIdx] || '—'), slotReelItem(centerName, true), slotReelItem(items[bottomIdx] || '—'));
 
     reel.append(strip);
     container.append(reel);
@@ -162,9 +130,7 @@ async function animateSlotReels(results){
   if(!container) return;
   const reels = Array.from(container.querySelectorAll('.slot-reel'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const ITEM_HEIGHT = 72;
-  const maxDur = reduced ? 60 : (2300 + (reels.length - 1) * 450);
-  const ticker = startSlotTicker(maxDur);
+  let lastStrip = null, rowHeight = 72;
 
   const reelAnimations = reels.map((reel, rIdx) => {
     const strip = reel.querySelector('.slot-reel-strip');
@@ -182,16 +148,15 @@ async function animateSlotReels(results){
     rollItems[rollLength - 1] = items[(items.indexOf(targetName) + 1) % items.length] || '—';
 
     strip.replaceChildren();
-    rollItems.forEach(name => {
-      const itemDiv = document.createElement('div');
-      itemDiv.className = 'slot-reel-item';
-      itemDiv.textContent = name;
-      strip.append(itemDiv);
-    });
+    rollItems.forEach(name => strip.append(slotReelItem(name)));
 
     const sampleItem = strip.querySelector?.('.slot-reel-item') || strip.children?.[0];
     const itemHeight = (sampleItem && sampleItem.offsetHeight) ? sampleItem.offsetHeight : (isFullscreenActive ? 90 : 72);
-    const targetY = -(rollLength - 2 - 1) * itemHeight;
+    lastStrip = strip;rowHeight = itemHeight;
+    const rowsAbove = compactReels ? 0 : 1;
+    const targetY = -(rollLength - 2 - rowsAbove) * itemHeight;
+    // Posisi akhir memakai persen supaya tetap pas bila ukuran layar berubah setelah rol berhenti.
+    const restY = `translateY(${-(rollLength - 2 - rowsAbove) / rollLength * 100}%)`;
     const duration = reduced ? 60 : (2300 + rIdx * 450);
 
     if(typeof strip.animate === 'function'){
@@ -206,48 +171,45 @@ async function animateSlotReels(results){
       });
       return anim.finished.then(() => {
         strip.style.filter = 'none';
-        strip.style.transform = `translateY(${targetY}px)`;
+        strip.style.transform = restY;
         const targetEl = strip.children[rollLength - 2];
         if(targetEl) targetEl.classList.add('locked');
         anim.cancel();
-        playRatchetClick(true);
+        playWinnerBell();
       });
     } else {
-      strip.style.transform = `translateY(${targetY}px)`;
+      strip.style.transform = restY;
       const targetEl = strip.children[rollLength - 2];
       if(targetEl) targetEl.classList.add('locked');
-      playRatchetClick(true);
+      playWinnerBell();
       return Promise.resolve();
     }
   });
 
+  const ticker = startTicker(lastStrip, matrix => Math.floor(-matrix.m42 / rowHeight));
   await Promise.all(reelAnimations);
   ticker.stop();
 }
 
 function renderControls() {
   const locked=isLocked();
-  document.querySelectorAll('.settings-panel button,.settings-panel input,.settings-panel textarea').forEach(el=>{el.disabled=locked;});
-  document.querySelectorAll('[data-count]').forEach(button=>{const selected=Number(button.dataset.count)===count;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));});
-  document.querySelectorAll('[data-fs-count]').forEach(button=>{const selected=Number(button.dataset.fsCount)===count;button.classList.toggle('active',selected);button.setAttribute('aria-pressed',String(selected));});
+  // Pilihan jumlah tidak ikut dimatikan saat menyimpan supaya tidak berkedip; setCount sudah menolak klik saat terkunci.
+  const countLocked=loading||spinning||Boolean(pendingRound);
+  document.querySelectorAll('.setup button,.setup input,.setup textarea').forEach(el=>{el.disabled=locked;});
+  document.querySelectorAll('[data-count]').forEach(button=>{button.disabled=countLocked;button.setAttribute('aria-pressed',String(Number(button.dataset.count)===count));});
+  $('result-count').value=count;$('result-count').disabled=countLocked;
+  $('decrease').disabled=countLocked||count<=1;$('increase').disabled=countLocked||count>=10;
   $('mode-wheel').disabled = locked;
   $('mode-slot').disabled = locked;
   $('fullscreen-toggle').disabled = locked;
-  $('exit-fullscreen').disabled = locked;
-  const fsText = $('fullscreen-text');
-  if(fsText) fsText.textContent = isFullscreenActive ? 'Keluar' : 'Layar penuh';
-  $('result-count').value=count;
   const unavailable=items.length<count;
   const isEditing=!$('editor').hidden||!$('range-panel').hidden;
   $('spin-button').disabled=locked||unavailable||isEditing;
-  $('decrease').disabled=locked||count<=1;$('increase').disabled=locked||count>=10;
-  $('spin-note').textContent=`${count} pemenang hadiah · tanpa pengulangan`;
   $('rollback-all').disabled=locked||!history.length;
-  if($('clear-history')) $('clear-history').disabled=locked||!history.length;
-  const isSlot = getEffectiveMode() === 'slot';
+  $('clear-history').disabled=locked||!history.length;
   if(!spinning){
-    $('spin-label').textContent=loading?'Memuat kupon…':saving?'Menyimpan…':isSlot?'Putar rol kupon sekarang':'Putar undian sekarang';
-    $('spin-status').textContent=loading?'Memuat daftar kupon peserta…':pendingRound?'Tutup pop-up pemenang untuk melanjutkan undian.':!$('editor').hidden?'Simpan daftar kupon untuk mulai mengundi.':!$('range-panel').hidden?'Terapkan rentang kupon untuk mulai mengundi.':!items.length?'Semua kupon peserta sudah menang! Tambahkan kupon baru untuk mengundi lagi.':unavailable?`Tambahkan ${count-items.length} kupon peserta lagi atau kurangi jumlah pemenang.`:'Semua nomor kupon & peserta memiliki peluang menang yang sama.';
+    $('spin-label').textContent=loading?'Memuat…':'Putar!';
+    $('spin-status').textContent=loading?'Memuat daftar kupon…':pendingRound?'Simpan atau batalkan hasil dulu.':!$('editor').hidden?'Simpan daftar kupon dulu untuk mulai mengundi.':!$('range-panel').hidden?'Terapkan atau batalkan nomor urut dulu.':!items.length?(history.length?'Semua kupon sudah menang. Tambahkan kupon untuk mengundi lagi.':'Belum ada kupon. Isi daftar kupon dulu untuk mulai mengundi.'):unavailable?`Kurang ${count-items.length} kupon lagi, atau kurangi jumlah pemenang.`:'Semua kupon punya peluang menang yang sama.';
   }
 }
 
@@ -257,14 +219,7 @@ function toggleFullscreen(force){
   if(document.body?.classList?.toggle){
     document.body.classList.toggle('is-fullscreen', isFullscreenActive);
   }
-  const fsText = $('fullscreen-text');
-  if(fsText) fsText.textContent = isFullscreenActive ? 'Keluar' : 'Layar penuh';
-  const exitBtn = $('exit-fullscreen');
-  if(exitBtn) exitBtn.hidden = !isFullscreenActive;
-  const fsCountGroup = $('fs-count-group');
-  if(fsCountGroup) fsCountGroup.hidden = !isFullscreenActive;
-  const kbdHint = $('spin-kbd-hint');
-  if(kbdHint) kbdHint.hidden = !isFullscreenActive;
+  $('fullscreen-text').textContent = isFullscreenActive ? 'Keluar layar penuh' : 'Layar penuh';
 
   try {
     const docEl = document.documentElement;
@@ -287,7 +242,8 @@ function toggleFullscreen(force){
 }
 
 $('fullscreen-toggle').addEventListener('click', () => toggleFullscreen());
-$('exit-fullscreen').addEventListener('click', () => toggleFullscreen(false));
+// Klik mouse/sentuh tidak menahan fokus di tombol panggung, supaya Spasi tetap memutar undian. Fokus keyboard (detail 0) dibiarkan.
+document.querySelectorAll('.count-row button,.stage-tools button').forEach(button=>button.addEventListener('click',event=>{if(event.detail>0)button.blur();}));
 
 try {
   const onFsChange = () => {
@@ -338,7 +294,6 @@ try {
   });
 } catch(e) {}
 
-// Sound & Web Audio System
 let soundEnabled = true;
 try {
   if(typeof localStorage !== 'undefined'){
@@ -346,7 +301,7 @@ try {
   }
 } catch(e) {}
 
-let audioCtx = null;
+let audioCtx = null, audioOut = null;
 function getAudioContext(){
   if(!soundEnabled) return null;
   try {
@@ -354,6 +309,7 @@ function getAudioContext(){
     if(!AudioContextClass) return null;
     if(!audioCtx){
       audioCtx = new AudioContextClass();
+      audioOut = createSoundOutput(audioCtx);
     }
     if(audioCtx.state === 'suspended'){
       audioCtx.resume().catch(()=>{});
@@ -365,15 +321,8 @@ function getAudioContext(){
 }
 
 function updateSoundUI(){
-  const btn = $('sound-toggle');
-  const icon = $('sound-icon');
-  const text = $('sound-text');
-  if(!btn) return;
-  if(icon) icon.textContent = soundEnabled ? '🔊' : '🔇';
-  if(text) text.textContent = soundEnabled ? 'Suara' : 'Hening';
-  btn.classList.toggle('is-muted', !soundEnabled);
-  btn.setAttribute('aria-pressed', String(soundEnabled));
-  btn.title = soundEnabled ? 'Suara efek aktif (Klik untuk membisukan)' : 'Suara dibisukan (Klik untuk membunyikan)';
+  $('sound-text').textContent = soundEnabled ? 'Suara nyala' : 'Suara mati';
+  $('sound-toggle').setAttribute('aria-pressed', String(soundEnabled));
 }
 
 function toggleSound(force){
@@ -384,227 +333,170 @@ function toggleSound(force){
     }
   } catch(e) {}
   updateSoundUI();
-  if(soundEnabled){
-    getAudioContext();
-    playTick(600, 0.02, 0.15);
+  if(audioOut) audioOut.gain.value = soundEnabled ? 1 : 0;
+  if(soundEnabled) play(soundBell);
+}
+
+$('sound-toggle').addEventListener('click', () => toggleSound());
+updateSoundUI();
+
+// Nama acara hanya disimpan di browser ini.
+try { $('event-name').value = localStorage.getItem('putar_event_name') || ''; } catch(e) {}
+$('event-name').addEventListener('input', () => { try { localStorage.setItem('putar_event_name', $('event-name').value.trim()); } catch(e) {} });
+$('event-name').addEventListener('keydown', event => { if(event.key === 'Enter' || event.key === 'Escape') $('event-name').blur(); });
+
+// Suara pasar malam. Semuanya disintesis di browser: tidak ada file audio dan tidak butuh internet.
+let noiseBuffer = null;
+function getNoise(ctx){
+  if(noiseBuffer?.sampleRate !== ctx.sampleRate){
+    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for(let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
+  return noiseBuffer;
 }
 
-if($('sound-toggle')){
-  $('sound-toggle').addEventListener('click', () => toggleSound());
-  updateSoundUI();
+function createSoundOutput(ctx){
+  const input = ctx.createGain();
+  // Kompresor menahan puncak saat beberapa bunyi menumpuk supaya tidak pecah di speaker.
+  const limiter = ctx.createDynamicsCompressor();
+  limiter.threshold.value = -12;limiter.ratio.value = 8;limiter.attack.value = .002;limiter.release.value = .15;
+  input.connect(limiter);limiter.connect(ctx.destination);
+  return input;
 }
 
-// High quality procedural audio synthesizers
-function playRatchetClick(isFinal = false){
-  const ctx = getAudioContext();
-  if(!ctx) return;
-  try {
-    const now = ctx.currentTime;
-    
-    // 1. Transient click/snap (burst of shaped white noise)
-    const bufLen = Math.floor(ctx.sampleRate * (isFinal ? 0.024 : 0.012));
-    const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for(let i = 0; i < bufLen; i++){
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.35));
+function fadeOut(ctx, out, at, peak, attack, decay){
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(.0001, at);
+  gain.gain.exponentialRampToValueAtTime(peak, at + attack);
+  gain.gain.exponentialRampToValueAtTime(.0001, at + attack + decay);
+  gain.connect(out);
+  return gain;
+}
+
+function tone(ctx, out, at, { type = 'sine', from, to = from, glide = .05, peak, attack = .002, decay }){
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, at);
+  if(to !== from) osc.frequency.exponentialRampToValueAtTime(to, at + glide);
+  osc.connect(fadeOut(ctx, out, at, peak, attack, decay));
+  osc.start(at);osc.stop(at + attack + decay + .02);
+}
+
+function hiss(ctx, out, at, { filter = 'bandpass', freq, q = 1, peak, attack = .001, decay }){
+  const source = ctx.createBufferSource();
+  source.buffer = getNoise(ctx);source.loop = true;
+  const shape = ctx.createBiquadFilter();
+  shape.type = filter;shape.frequency.value = freq;shape.Q.value = q;
+  source.connect(shape);shape.connect(fadeOut(ctx, out, at, peak, attack, decay));
+  source.start(at, Math.random() * 1.5);source.stop(at + attack + decay + .02);
+}
+
+// Bilah kayu memukul paku roda.
+function soundClack(ctx, out, at){
+  const pitch = .94 + Math.random() * .12;
+  hiss(ctx, out, at, { freq: 2100 * pitch, q: 2.5, peak: .9, decay: .028 });
+  tone(ctx, out, at, { type: 'triangle', from: 860 * pitch, to: 560 * pitch, glide: .03, peak: .42, decay: .05 });
+}
+
+// Lonceng tiap pemenang; nadanya naik satu tingkat untuk pemenang berikutnya.
+const BELL_SCALE = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21];
+function soundBell(ctx, out, at, step = 0){
+  const base = 880 * 2 ** (BELL_SCALE[step % BELL_SCALE.length] / 12);
+  hiss(ctx, out, at, { filter: 'highpass', freq: 5000, peak: .12, decay: .02 });
+  [[1, .2, 1.1], [2, .1, .8], [2.76, .1, .55], [5.4, .04, .25]].forEach(([ratio, peak, decay]) => tone(ctx, out, at, { from: base * ratio, peak, decay }));
+}
+
+// Gulungan drum yang makin keras selama undian berjalan.
+function soundDrumRoll(ctx, out, at, length){
+  const rate = ctx.sampleRate, buffer = ctx.createBuffer(1, Math.floor(rate * 1.6), rate), data = buffer.getChannelData(0);
+  const strokes = 40;
+  for(let s = 0; s < strokes; s++){
+    const start = Math.floor((s + (Math.random() - .5) * .18) * data.length / strokes);
+    const power = (s % 2 ? .72 : 1) * (.85 + Math.random() * .15);
+    for(let i = 0; i < rate * .07; i++){
+      const t = i / rate;
+      const snare = (Math.random() * 2 - 1) * Math.exp(-t * 55) * .6, skin = Math.sin(2 * Math.PI * 190 * t) * Math.exp(-t * 42) * .5;
+      data[(start + i + data.length) % data.length] += power * (snare + skin);
     }
-    const noiseSrc = ctx.createBufferSource();
-    noiseSrc.buffer = noiseBuf;
-    const bandpass = ctx.createBiquadFilter();
-    bandpass.type = 'bandpass';
-    bandpass.frequency.setValueAtTime(isFinal ? 3400 : (2200 + Math.random() * 500), now);
-    bandpass.Q.setValueAtTime(2.2, now);
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime(isFinal ? 0.28 : 0.16, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.024 : 0.012));
-    noiseSrc.connect(bandpass);
-    bandpass.connect(noiseGain);
-    noiseGain.connect(ctx.destination);
-    noiseSrc.start(now);
-
-    // 2. Resonant wooden wheel body thump
-    const bodyOsc = ctx.createOscillator();
-    const bodyGain = ctx.createGain();
-    bodyOsc.type = 'triangle';
-    const startFreq = isFinal ? 380 : (280 + Math.random() * 40);
-    bodyOsc.frequency.setValueAtTime(startFreq, now);
-    bodyOsc.frequency.exponentialRampToValueAtTime(65, now + (isFinal ? 0.035 : 0.018));
-    bodyGain.gain.setValueAtTime(isFinal ? 0.22 : 0.14, now);
-    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.035 : 0.018));
-    bodyOsc.connect(bodyGain);
-    bodyGain.connect(ctx.destination);
-    bodyOsc.start(now);
-    bodyOsc.stop(now + (isFinal ? 0.04 : 0.02));
-
-    // 3. If final stop: add a bright crystal bell chime (winner locked!)
-    if(isFinal){
-      const chimeOsc = ctx.createOscillator();
-      const chimeGain = ctx.createGain();
-      chimeOsc.type = 'sine';
-      chimeOsc.frequency.setValueAtTime(1174.66, now);
-      chimeGain.gain.setValueAtTime(0.20, now);
-      chimeGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-      chimeOsc.connect(chimeGain);
-      chimeGain.connect(ctx.destination);
-      chimeOsc.start(now);
-      chimeOsc.stop(now + 0.35);
-    }
-  } catch(e) {}
-}
-
-function playTick(freq = 520, duration = 0.016, volume = 0.12){
-  playRatchetClick(false);
-}
-
-function playFanfare(){
-  const ctx = getAudioContext();
-  if(!ctx) return;
-  try {
-    const now = ctx.currentTime;
-
-    // 1. Confetti Cannon Pop (Low punch + airy explosion)
-    const kickOsc = ctx.createOscillator();
-    const kickGain = ctx.createGain();
-    kickOsc.type = 'sine';
-    kickOsc.frequency.setValueAtTime(160, now);
-    kickOsc.frequency.exponentialRampToValueAtTime(36, now + 0.12);
-    kickGain.gain.setValueAtTime(0.35, now);
-    kickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    kickOsc.connect(kickGain);
-    kickGain.connect(ctx.destination);
-    kickOsc.start(now);
-    kickOsc.stop(now + 0.15);
-
-    const popLen = Math.floor(ctx.sampleRate * 0.08);
-    const popBuf = ctx.createBuffer(1, popLen, ctx.sampleRate);
-    const pData = popBuf.getChannelData(0);
-    for(let i = 0; i < popLen; i++){
-      pData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (popLen * 0.25));
-    }
-    const popSrc = ctx.createBufferSource();
-    popSrc.buffer = popBuf;
-    const popFilter = ctx.createBiquadFilter();
-    popFilter.type = 'highpass';
-    popFilter.frequency.setValueAtTime(1800, now);
-    const popGain = ctx.createGain();
-    popGain.gain.setValueAtTime(0.22, now);
-    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    popSrc.connect(popFilter);
-    popFilter.connect(popGain);
-    popGain.connect(ctx.destination);
-    popSrc.start(now);
-
-    // 2. Celebratory Brass / Chime Chords
-    const chords = [
-      { time: 0.05, dur: 0.16, notes: [392.00, 587.33] },
-      { time: 0.22, dur: 0.18, notes: [523.25, 659.25, 783.99] },
-      { time: 0.42, dur: 1.35, notes: [392.00, 523.25, 659.25, 783.99, 1046.50] }
-    ];
-
-    chords.forEach(chord => {
-      chord.notes.forEach(freq => {
-        [-4, 4].forEach(detune => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          const filter = ctx.createBiquadFilter();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq, now + chord.time);
-          osc.detune.setValueAtTime(detune, now + chord.time);
-
-          filter.type = 'lowpass';
-          filter.frequency.setValueAtTime(2800, now + chord.time);
-
-          const peakVol = chord.dur > 1 ? 0.09 : 0.07;
-          gain.gain.setValueAtTime(0.001, now + chord.time);
-          gain.gain.linearRampToValueAtTime(peakVol, now + chord.time + 0.025);
-          gain.gain.exponentialRampToValueAtTime(0.0005, now + chord.time + chord.dur);
-
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-
-          osc.start(now + chord.time);
-          osc.stop(now + chord.time + chord.dur);
-        });
-      });
-    });
-
-    // 3. Shimmering Bell Sparkles on Grand Finale
-    const sparkles = [
-      { time: 0.48, freq: 1318.51 },
-      { time: 0.58, freq: 1567.98 },
-      { time: 0.68, freq: 2093.00 },
-      { time: 0.82, freq: 2637.02 }
-    ];
-    sparkles.forEach(s => {
-      const sOsc = ctx.createOscillator();
-      const sGain = ctx.createGain();
-      sOsc.type = 'sine';
-      sOsc.frequency.setValueAtTime(s.freq, now + s.time);
-      sGain.gain.setValueAtTime(0.001, now + s.time);
-      sGain.gain.linearRampToValueAtTime(0.08, now + s.time + 0.015);
-      sGain.gain.exponentialRampToValueAtTime(0.0005, now + s.time + 0.45);
-      sOsc.connect(sGain);
-      sGain.connect(ctx.destination);
-      sOsc.start(now + s.time);
-      sOsc.stop(now + s.time + 0.45);
-    });
-  } catch(e) {}
-}
-
-function startWheelTicker(duration){
-  if(!soundEnabled || typeof performance === 'undefined' || typeof requestAnimationFrame !== 'function'){
-    return { stop: ()=>{} };
   }
-  let isRunning = true;
-  const startTime = performance.now();
-  let lastTickTime = 0;
-  let nextGap = 32;
-
-  function step(now){
-    if(!isRunning) return;
-    const elapsed = now - startTime;
-    const progress = Math.min(1, elapsed / duration);
-    if(progress >= 1) return;
-
-    if(now - lastTickTime >= nextGap){
-      lastTickTime = now;
-      playRatchetClick(false);
-      nextGap = 32 + Math.pow(progress, 2.8) * 320;
-    }
-    requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-  return {
-    stop: () => { isRunning = false; }
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;source.loop = true;
+  const tame = ctx.createBiquadFilter();
+  tame.type = 'lowpass';tame.frequency.value = 5200;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(.1, at);
+  gain.gain.linearRampToValueAtTime(.5, at + length);
+  source.connect(tame);tame.connect(gain);gain.connect(out);
+  source.start(at);
+  return end => {
+    gain.gain.cancelScheduledValues(end);
+    gain.gain.setTargetAtTime(0, end, .025);
+    source.stop(end + .25);
   };
 }
 
-function startSlotTicker(duration){
-  if(!soundEnabled || typeof performance === 'undefined' || typeof requestAnimationFrame !== 'function'){
-    return { stop: ()=>{} };
+function soundBrass(ctx, out, at, freq, length, peak){
+  const gain = ctx.createGain(), filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';filter.Q.value = 1.2;
+  filter.frequency.setValueAtTime(freq * 1.5, at);
+  filter.frequency.exponentialRampToValueAtTime(freq * 6, at + .05);
+  filter.frequency.exponentialRampToValueAtTime(freq * 3, at + length);
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(peak, at + .025);
+  gain.gain.setValueAtTime(peak, at + length * .55);
+  gain.gain.linearRampToValueAtTime(0, at + length);
+  filter.connect(gain);gain.connect(out);
+  for(const detune of [-7, 6]){
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';osc.frequency.value = freq;osc.detune.value = detune;
+    osc.connect(filter);osc.start(at);osc.stop(at + length + .02);
   }
-  let isRunning = true;
-  const startTime = performance.now();
-  let lastTickTime = 0;
-  const interval = 55;
+}
 
-  function step(now){
-    if(!isRunning) return;
-    const elapsed = now - startTime;
-    if(elapsed >= duration) return;
-
-    if(now - lastTickTime >= interval){
-      lastTickTime = now;
-      playRatchetClick(false);
-    }
-    requestAnimationFrame(step);
+// Terompet "ta-ta-ta taa, ta TAAA", lalu orgel komidi putar.
+function soundFanfare(ctx, out, at){
+  const [C4, E4, G4, B4, C5, D5, E5, G5] = [261.63, 329.63, 392, 493.88, 523.25, 587.33, 659.25, 783.99];
+  const score = [[0, .12, [E4, G4]], [.14, .12, [E4, G4]], [.28, .12, [E4, G4]], [.42, .3, [G4, C5, E5]], [.76, .14, [G4, B4, D5]], [.94, .95, [C4, G4, C5, E5, G5]]];
+  for(const [start, length, notes] of score) for(const freq of notes) soundBrass(ctx, out, at + start, freq, length, notes.length > 3 ? .065 : .08);
+  for(const [start, peak] of [[.42, .3], [.94, .42]]){
+    tone(ctx, out, at + start, { from: 130, to: 48, glide: .12, peak, decay: .32 });
+    hiss(ctx, out, at + start, { filter: 'lowpass', freq: 900, peak: peak * .4, decay: .05 });
   }
-  requestAnimationFrame(step);
-  return {
-    stop: () => { isRunning = false; }
-  };
+  hiss(ctx, out, at + .94, { filter: 'highpass', freq: 5200, peak: .2, attack: .004, decay: 1.7 });
+  hiss(ctx, out, at + .94, { freq: 3300, q: .8, peak: .1, attack: .003, decay: .7 });
+  [1046.5, 1318.5, 1568, 2093, 1568, 1318.5, 1568, 2093].forEach((freq, i) => {
+    tone(ctx, out, at + 1.75 + i * .12, { from: freq, peak: .13, attack: .012, decay: i === 7 ? .8 : .16 });
+    tone(ctx, out, at + 1.75 + i * .12, { from: freq * 2, peak: .045, attack: .012, decay: .12 });
+  });
+}
+
+let bellStep = 0;
+function play(sound, ...args){
+  const ctx = getAudioContext();
+  if(!ctx) return null;
+  try { return sound(ctx, audioOut, ctx.currentTime, ...args); } catch(e) { return null; }
+}
+function playClack(){ if(audioCtx?.state === 'running') play(soundClack); }
+function playWinnerBell(){ play(soundClack);play(soundBell, bellStep++); }
+function startDrumRoll(length){
+  bellStep = 0;
+  const stop = play(soundDrumRoll, length);
+  return () => { try { stop?.(audioCtx.currentTime); } catch(e) {} };
+}
+
+// Bunyi kayu mengikuti gerakan yang terlihat: satu bunyi tiap kali roda atau rol maju satu langkah.
+function startTicker(element, readStep){
+  if(!element || !soundEnabled || typeof requestAnimationFrame !== 'function') return { stop(){} };
+  let running = true, lastStep = null, lastPlayed = 0;
+  requestAnimationFrame(function frame(now){
+    if(!running) return;
+    const step = readStep(new DOMMatrixReadOnly(getComputedStyle(element).transform));
+    if(lastStep !== null && step !== lastStep && now - lastPlayed >= 48){ lastPlayed = now;playClack(); }
+    lastStep = step;
+    requestAnimationFrame(frame);
+  });
+  return { stop(){ running = false; } };
 }
 
 function refresh(){
@@ -612,10 +504,9 @@ function refresh(){
   const isSlot = mode === 'slot';
   $('wheel-stage').hidden = isSlot;
   $('slot-stage').hidden = !isSlot;
-  $('mode-wheel').classList.toggle('active', !isSlot);
-  $('mode-wheel').setAttribute('aria-selected', String(!isSlot));
-  $('mode-slot').classList.toggle('active', isSlot);
-  $('mode-slot').setAttribute('aria-selected', String(isSlot));
+  $('mode-switch').hidden = items.length > WHEEL_MAX_ITEMS;
+  $('mode-wheel').setAttribute('aria-pressed', String(!isSlot));
+  $('mode-slot').setAttribute('aria-pressed', String(isSlot));
 
   if(isSlot){
     renderSlotReels();
@@ -625,8 +516,8 @@ function refresh(){
   renderItems();
   renderControls();
 }
-$('mode-wheel').addEventListener('click',()=>{if(isLocked())return;userManualMode='wheel';refresh();});
-$('mode-slot').addEventListener('click',()=>{if(isLocked())return;userManualMode='slot';refresh();});
+$('mode-wheel').addEventListener('click',()=>{if(isLocked())return;prefersSlot=false;refresh();});
+$('mode-slot').addEventListener('click',()=>{if(isLocked())return;prefersSlot=true;refresh();});
 function showError(error){$('connection-message').textContent=error.message;$('connection-error').hidden=false;}
 
 async function api(path,body){
@@ -654,12 +545,30 @@ async function configure(input){
 
 async function setCount(value){if(isLocked()){renderControls();return;}const next=Math.max(1,Math.min(10,Math.trunc(Number(value))||1));await configure({count:next});}
 document.querySelectorAll('[data-count]').forEach(button=>button.addEventListener('click',()=>setCount(button.dataset.count).catch(showError)));
-document.querySelectorAll('[data-fs-count]').forEach(button=>button.addEventListener('click',()=>setCount(button.dataset.fsCount).catch(showError)));
 $('decrease').addEventListener('click',()=>setCount(count-1).catch(showError));
 $('increase').addEventListener('click',()=>setCount(count+1).catch(showError));
 $('result-count').addEventListener('change',event=>setCount(event.target.value).catch(showError));
 
 async function updateItems(next){await configure({items:next});}
+
+// Simpan daftar baru; tanya dulu kalau ada pemenang lama yang ikut masuk lagi. Mengembalikan false kalau dibatalkan.
+async function saveNewItems(next){
+  const current=new Set(items.map(nameKey));
+  const winners=new Set(history.flatMap(round=>round.results.map(nameKey)));
+  const returning=next.filter(name=>winners.has(nameKey(name))&&!current.has(nameKey(name)));
+  if(returning.length){
+    const sample=returning.slice(0,3).join(', ')+(returning.length>3?`, dan ${returning.length-3} lainnya`:'');
+    const choice=await ask({title:returning.length===1?'Kupon ini sudah pernah menang':`${returning.length} kupon sudah pernah menang`,text:`${sample}. Kalau dimasukkan lagi, kupon ini bisa menang dua kali.`,confirm:'Lewati pemenang',alt:'Tetap masukkan',safe:'confirm'});
+    if(choice==='cancel')return false;
+    if(choice==='confirm'){
+      const skipped=new Set(returning);next=next.filter(name=>!skipped.has(name));
+      if(!next.length)throw new Error('Semua kupon itu sudah pernah menang, jadi daftar tidak diubah.');
+      if(next.length===items.length&&next.every((name,i)=>name===items[i]))return true;
+    }
+  }
+  await updateItems(next);
+  return true;
+}
 
 async function rollback(payload){
   if(isLocked())throw new Error('Selesaikan hasil putaran terlebih dahulu.');
@@ -673,25 +582,57 @@ async function rollback(payload){
   }
 }
 
+function isBackdropClick(event,dialog){
+  if(event.target!==dialog)return false;
+  const rect=dialog.getBoundingClientRect();
+  return event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom;
+}
+
+// Dialog konfirmasi umum: menghasilkan 'confirm', 'alt', atau 'cancel' (Esc / klik di luar).
+let settleAsk=null;
+let askJustCancelled=false;
+function ask({title,text,confirm,alt,safe='alt',danger=false}){
+  settleAsk?.('cancel');
+  const dialog=$('ask-dialog');
+  $('ask-title').textContent=title;$('ask-text').textContent=text;
+  $('ask-confirm').textContent=confirm;$('ask-alt').textContent=alt;
+  $('ask-confirm').className=danger?'button-danger':'button-primary';
+  return new Promise(resolve=>{
+    settleAsk=choice=>{settleAsk=null;dialog.close();resolve(choice);};
+    dialog.showModal();
+    $(safe==='confirm'?'ask-confirm':'ask-alt').focus();
+  });
+}
+$('ask-confirm').addEventListener('click',()=>settleAsk?.('confirm'));
+$('ask-alt').addEventListener('click',()=>settleAsk?.('alt'));
+$('ask-dialog').addEventListener('cancel',event=>{
+  event.preventDefault();
+  askJustCancelled=true;setTimeout(()=>{askJustCancelled=false;},0);
+  settleAsk?.('cancel');
+});
+$('ask-dialog').addEventListener('close',()=>{if(!$('ask-dialog').open)settleAsk?.('cancel');});
+$('ask-dialog').addEventListener('click',event=>{if(isBackdropClick(event,$('ask-dialog')))settleAsk?.('cancel');});
+
 function renderHistory(){
   const totalCount=history.reduce((total,round)=>total+round.results.length,0);
   $('history-count').textContent=totalCount;
   $('rollback-all').hidden=!history.length;
   if($('clear-history')) $('clear-history').hidden=!history.length;
+  $('reset').hidden=!history.length&&!items.length;
   const list=$('history');list.replaceChildren();
-  if(!history.length){const empty=document.createElement('div');empty.className='empty-results';const p=document.createElement('p');p.textContent='Belum ada pemenang tercatat. Pemenang akan masuk ke sini setelah pop-up undian ditutup.';empty.append(p);list.append(empty);return;}
+  if(!history.length){const empty=document.createElement('p');empty.className='history-empty';empty.textContent='Belum ada pemenang. Nama mereka muncul di sini setelah kamu menekan “Simpan pemenang”.';list.append(empty);return;}
   const date=new Intl.DateTimeFormat('id-ID',{dateStyle:'medium',timeStyle:'short'});
   history.forEach((round,i)=>{
     const entry=document.createElement('article');entry.className='history-round';
     const header=document.createElement('div');header.className='history-round-heading';
     const titleGroup=document.createElement('div');
-    const title=document.createElement('h3');title.textContent=`Tarikan Hadiah ${history.length-i}`;
+    const title=document.createElement('h3');title.textContent=`Putaran ${history.length-i}`;
     const time=document.createElement('time');time.dateTime=round.createdAt;time.textContent=`${date.format(new Date(round.createdAt))} · ${round.results.length} pemenang`;
     titleGroup.append(title,time);
-    const roundRollback=document.createElement('button');roundRollback.className='round-rollback-btn';roundRollback.type='button';
+    const roundRollback=document.createElement('button');roundRollback.className='text-button';roundRollback.type='button';
     roundRollback.title='Kembalikan seluruh pemenang di putaran ini ke undian';
     roundRollback.setAttribute('aria-label',`Kembalikan putaran ${history.length-i} ke undian`);
-    roundRollback.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6H3v4M3 6l4.5 4.5a6 6 0 1 0 1.2-6.5"/></svg> Kembalikan ke undian';
+    roundRollback.textContent='Kembalikan ke undian';
     roundRollback.addEventListener('click',()=>rollback({roundId:round.id}).catch(showError));
     header.append(titleGroup,roundRollback);
 
@@ -702,7 +643,7 @@ function renderHistory(){
       const btn=document.createElement('button');btn.className='item-rollback-btn';btn.type='button';
       btn.setAttribute('aria-label',`Kembalikan ${name} ke undian`);
       btn.title=`Kembalikan ${name} ke undian (batal menang)`;
-      btn.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 6H3v4M3 6l4.5 4.5a6 6 0 1 0 1.2-6.5"/></svg>';
+      btn.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4 3.5 8l4 4M4 8h8a4.5 4.5 0 0 1 0 9H8"/></svg>';
       btn.addEventListener('click',()=>rollback({roundId:round.id,item:name}).catch(showError));
       chip.append(text,btn);
       names.append(chip);
@@ -710,7 +651,31 @@ function renderHistory(){
     entry.append(header,names);list.append(entry);
   });
 }
-$('rollback-all').addEventListener('click',()=>rollback({all:true}).catch(showError));
+$('rollback-all').addEventListener('click',async()=>{
+  if(isLocked()||!history.length)return;
+  const total=history.reduce((sum,round)=>sum+round.results.length,0);
+  const choice=await ask({title:'Kembalikan semua pemenang?',text:`${total} pemenang akan masuk lagi ke undian dan daftar pemenang dikosongkan.`,confirm:'Ya, kembalikan semua',alt:'Batal'});
+  if(choice==='confirm')rollback({all:true}).catch(showError);
+});
+
+async function resetAll(){
+  if(isLocked())return;
+  const winners=history.reduce((sum,round)=>sum+round.results.length,0);
+  const contents=[items.length&&`${items.length} kupon`,winners&&`${winners} pemenang`].filter(Boolean).join(' dan ');
+  if(!contents)return;
+  const choice=await ask({title:'Hapus semua data?',text:`${contents} akan dihapus dan tidak bisa dikembalikan.`,confirm:'Ya, hapus semua',alt:'Batal',danger:true});
+  if(choice!=='confirm'||isLocked())return;
+  saving=true;renderControls();
+  try{
+    const data=await api('reset',{revision});
+    rotation=0;$('wheel').style.transform='rotate(0deg)';
+    applyState(data);$('connection-error').hidden=true;
+  }finally{
+    saving=false;renderControls();
+  }
+  toggleEditor(false);
+}
+$('reset-all').addEventListener('click',()=>resetAll().catch(showError));
 
 async function clearHistory(payload={all:true}){
   if(isLocked())throw new Error('Selesaikan hasil putaran terlebih dahulu.');
@@ -762,9 +727,11 @@ if(clearConfirmDialog){
   });
 }
 
+function nameKey(name){return name.toLocaleLowerCase('id');}
+
 function validateItems(lines){
   const unique=[];const seen=new Set();
-  for(const line of lines){const name=line.trim();if(!name)continue;if(Array.from(name).length>80)throw new Error('Nama kupon/peserta maksimal 80 karakter.');const key=name.toLocaleLowerCase('id');if(!seen.has(key)){seen.add(key);unique.push(name);}}
+  for(const line of lines){const name=line.trim();if(!name)continue;if(Array.from(name).length>80)throw new Error('Nama kupon/peserta maksimal 80 karakter.');const key=nameKey(name);if(!seen.has(key)){seen.add(key);unique.push(name);}}
   if(unique.length>MAX_ITEMS)throw new Error(`Daftar maksimal ${MAX_ITEMS} kupon. Pemenang tetap maksimal 10.`);
   return unique;
 }
@@ -772,15 +739,19 @@ function validateItems(lines){
 function parseRange(text){
   if(typeof text!=='string')return null;
   const trimmed=text.trim();
-  const match=trimmed.match(/^([^\d]*?)(\d+)\s*(?:-|–|—|\.\.|\bto\b|\bsampai\b)\s*(\d+)([^\d]*)$/i);
+  const match=trimmed.match(/^([^\d]*?)(\d+)\s*(?:-|–|—|\.\.|\bto\b|\bsampai\b)\s*([^\d]*?)(\d+)([^\d]*)$/i);
   if(!match)return null;
-  const prefix=match[1];
-  const start=parseInt(match[2],10);
-  const end=parseInt(match[3],10);
-  const suffix=match[4];
+  const [,prefix,startText,repeatedPrefix,endText,suffix]=match;
+  // Awalan boleh ditulis ulang (A001-A200), asal sama di kedua sisi.
+  if(repeatedPrefix&&nameKey(repeatedPrefix.trim())!==nameKey(prefix.trim()))return null;
+  const start=parseInt(startText,10);
+  const end=parseInt(endText,10);
   if(isNaN(start)||isNaN(end))return null;
   const count=Math.abs(end-start)+1;
-  return {prefix,start,end,suffix,count};
+  // Nol di depan dipertahankan: 001-200 menghasilkan 001, 002, … 200.
+  const width=Math.max(0,...[startText,endText].filter(text=>text.length>1&&text.startsWith('0')).map(text=>text.length));
+  const label=number=>`${prefix}${String(number).padStart(width,'0')}${suffix}`;
+  return {start,end,count,label};
 }
 
 function generateRangeItems(range){
@@ -788,7 +759,7 @@ function generateRangeItems(range){
   const list=[];
   const step=range.start<=range.end?1:-1;
   for(let i=range.start;step>0?i<=range.end:i>=range.end;i+=step){
-    list.push(`${range.prefix}${i}${range.suffix}`);
+    list.push(range.label(i));
   }
   return list;
 }
@@ -813,7 +784,7 @@ function toggleEditor(open){
 }
 $('edit-toggle').addEventListener('click',()=>toggleEditor(true));
 $('cancel-edit').addEventListener('click',()=>toggleEditor(false));
-$('save-items').addEventListener('click',async()=>{try{const next=validateItems($('items-input').value.split(/\r?\n/));await updateItems(next);toggleEditor(false);}catch(error){$('edit-error').textContent=error.message;}});
+$('save-items').addEventListener('click',async()=>{try{const next=validateItems($('items-input').value.split(/\r?\n/));if(await saveNewItems(next))toggleEditor(false);}catch(error){$('edit-error').textContent=error.message;}});
 
 function updateRangeBadge(){
   const r=parseRange($('range-input').value);
@@ -859,8 +830,7 @@ $('apply-range-replace').addEventListener('click',async()=>{
     if(!r)throw new Error('Gunakan format rentang angka, contoh: 1-200');
     const list=generateRangeItems(r);
     const validated=validateItems(list);
-    await updateItems(validated);
-    toggleRangePanel(false);
+    if(await saveNewItems(validated))toggleRangePanel(false);
   }catch(err){$('range-error').textContent=err.message;}
 });
 
@@ -873,8 +843,7 @@ $('apply-range-append').addEventListener('click',async()=>{
     const list=generateRangeItems(r);
     const base=isDefaultItems()?[]:items;
     const validated=validateItems([...base,...list]);
-    await updateItems(validated);
-    toggleRangePanel(false);
+    if(await saveNewItems(validated))toggleRangePanel(false);
   }catch(err){$('range-error').textContent=err.message;}
 });
 
@@ -882,7 +851,7 @@ $('new-item').addEventListener('input',()=>{
   const val=$('new-item').value;
   const r=parseRange(val);
   if(r&&r.count>=2){
-    $('range-hint-text').textContent=`${r.prefix}${r.start}–${r.end}${r.suffix} (${r.count} kupon)`;
+    $('range-hint-text').textContent=`${r.label(r.start)} – ${r.label(r.end)} (${r.count} kupon)`;
     $('range-hint').hidden=false;
   }else{
     $('range-hint').hidden=true;
@@ -907,7 +876,7 @@ $('add-form').addEventListener('submit',async event=>{
       next=validateItems([...items,name]);
       if(next.length===items.length){$('input-error').textContent='Nomor kupon / peserta ini sudah terdaftar.';return;}
     }
-    await updateItems(next);
+    if(!await saveNewItems(next))return;
     $('new-item').value='';
     $('new-item').focus();
     $('item-list').scrollTop=$('item-list').scrollHeight;
@@ -921,14 +890,13 @@ function randomInt(max){
 }
 function setBusy(value){spinning=value;document.body.classList.toggle('busy',value);renderControls();}
 async function animateTo(index,first){
-  const center=(index+.5)*(360/items.length);
-  const target=(360-center)%360;
+  const target=(360-index*(360/items.length))%360;
   const delta=(target-(rotation%360)+360)%360;
   const next=rotation+(first?5:3)*360+delta;
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const duration=reduced?60:first?3250:1150;
   const wheel=$('wheel');
-  const ticker = startWheelTicker(duration);
+  const ticker = startTicker(wheel, matrix => Math.floor(Math.atan2(matrix.b, matrix.a) * 180 / Math.PI / 9));
   try {
     if(typeof wheel.animate==='function'){
       const animation=wheel.animate([{transform:`rotate(${rotation}deg)`},{transform:`rotate(${next}deg)`}],{duration,easing:'cubic-bezier(.14,.78,.18,1)',fill:'forwards'});
@@ -941,66 +909,118 @@ async function animateTo(index,first){
     }
   } finally {
     ticker.stop();
-    playRatchetClick(true);
+    playWinnerBell();
   }
 }
-function revealResult(name,index,color){
-  const card=document.createElement('div');card.className='result-card';
-  const number=document.createElement('span');number.className='result-number';const dot=document.createElement('span');dot.className='item-dot';dot.style.background=color;number.append(dot,document.createTextNode(`PEMENANG ${String(index+1).padStart(2,'0')}`));
-  const title=document.createElement('strong');title.textContent=name;card.append(number,title);$('dialog-results').append(card);
+function revealResult(name,index){
+  const winner=document.createElement('div');winner.className='winner-name';winner.textContent=name;winner.style.setProperty('--i',index);$('dialog-results').append(winner);
 }
-function celebrate(){playFanfare();if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;const layer=$('confetti');layer.replaceChildren();for(let i=0;i<38;i++){const piece=document.createElement('i');piece.style.setProperty('--x',`${randomInt(100)}%`);piece.style.setProperty('--c',palette[i%10]);piece.style.setProperty('--delay',`${randomInt(450)}ms`);piece.style.setProperty('--drift',`${randomInt(160)-80}px`);layer.append(piece);}setTimeout(()=>layer.replaceChildren(),2400);}
+// Cari ukuran huruf terbesar yang membuat semua nama pemenang muat di layar.
+function fitWinners(){
+  const box=$('dialog-results');if(!box.clientHeight)return;
+  let low=20,high=Math.round(box.clientHeight*.92);
+  box.style.overflowWrap='normal';
+  while(low<high){
+    const size=Math.ceil((low+high)/2);box.style.fontSize=`${size}px`;
+    if(box.scrollHeight<=box.clientHeight&&box.scrollWidth<=box.clientWidth)low=size;else high=size-1;
+  }
+  box.style.fontSize=`${low}px`;box.style.overflowWrap='anywhere';
+}
+addEventListener('resize',()=>{if($('result-dialog').open)fitWinners();});
+document.fonts?.ready?.then(()=>{if($('result-dialog').open)fitWinners();});
+const CONFETTI_COLORS=['#12736c','#b92812','#fff1d0','#1e4e8c'];
+function celebrate(){
+  play(soundFanfare);
+  const layer=$('confetti');layer.replaceChildren();
+  // Jatuh lalu menetap di tepi layar supaya tidak menutupi nama dan tombol.
+  for(let i=0;i<64;i++){
+    const side=i%2?randomInt(15):85+randomInt(14);
+    const piece=document.createElement('i');
+    for(const [name,value] of [['--x',`${side}%`],['--y',`${2+randomInt(94)}%`],['--w',`${16+randomInt(3)*6}px`],['--r',`${randomInt(180)}deg`],['--c',CONFETTI_COLORS[randomInt(4)]],['--delay',`${randomInt(700)}ms`],['--drift',`${randomInt(160)-80}px`]])piece.style.setProperty(name,value);
+    layer.append(piece);
+  }
+}
 function showRound(){
   if(!pendingRound)return;
   $('dialog-results').replaceChildren();
-  $('dialog-heading').textContent=`${pendingRound.results.length} Pemenang Hadiah! 🎉`;
-  pendingRound.results.forEach((result,i)=>revealResult(result.name,i,palette[result.index%10]));
+  const total=pendingRound.results.length;
+  $('dialog-heading').textContent=total===1?'Selamat, kamu menang!':`Selamat untuk ${total} pemenang!`;
+  $('confetti').replaceChildren();
+  $('dialog-results').classList.toggle('many',total>1);
+  pendingRound.results.forEach((result,i)=>revealResult(result.name,i));
   $('dialog-error').textContent='';
   const dialog=$('result-dialog');if(!dialog.open)dialog.showModal();
+  fitWinners();
   renderControls();
 }
+function setResultButtons(disabled){for(const id of ['close-results','discard-results'])$(id).disabled=disabled;}
+function focusAfterRound(){if(!$('result-dialog').open)($('spin-button').disabled?$('new-item'):$('spin-button')).focus();}
 async function closeResults(){
   if(saving)return;
   if(!pendingRound)throw new Error('Tidak ada pemenang yang perlu disimpan.');
-  saving=true;renderControls();$('close-results').disabled=true;$('close-result-x').disabled=true;$('close-results').textContent='Menyimpan pemenang…';$('dialog-error').textContent='';
+  saving=true;renderControls();setResultButtons(true);$('close-results').textContent='Menyimpan…';$('dialog-error').textContent='';
   try{
     const data=await api('close',{roundId:pendingRound.id});
     applyState(data);rotation=0;$('wheel').style.transform='rotate(0deg)';
     $('result-dialog').close();$('connection-error').hidden=true;
     return {remaining:[...items],historyCount:history.length};
   }catch(error){$('dialog-error').textContent=error.message;throw error;}
-  finally{saving=false;$('close-results').disabled=false;$('close-result-x').disabled=false;$('close-results').textContent='Simpan ke daftar pemenang';renderControls();if(!$('result-dialog').open)($('spin-button').disabled?$('new-item'):$('spin-button')).focus();}
+  finally{saving=false;setResultButtons(false);$('close-results').textContent='Simpan pemenang';renderControls();focusAfterRound();}
 }
+// Batalkan hasil: tidak ada yang tercatat menang dan semua kupon tetap di undian.
+async function discardResults(){
+  if(saving)return;
+  if(!pendingRound)throw new Error('Tidak ada hasil yang perlu dibatalkan.');
+  saving=true;renderControls();setResultButtons(true);$('dialog-error').textContent='';
+  try{
+    applyState(await api('cancel',{roundId:pendingRound.id}));
+    $('result-dialog').close();$('connection-error').hidden=true;
+    return {remaining:[...items],historyCount:history.length};
+  }catch(error){$('dialog-error').textContent=error.message;throw error;}
+  finally{saving=false;setResultButtons(false);renderControls();focusAfterRound();}
+}
+$('discard-results').addEventListener('click',async()=>{
+  if(saving||!pendingRound)return;
+  const choice=await ask({title:'Batalkan hasil ini?',text:'Tidak ada pemenang yang dicatat dan semua kupon tetap ikut undian. Hasil yang dibatalkan tidak bisa dilihat lagi.',confirm:'Ya, batalkan hasil',alt:'Kembali'});
+  if(choice==='confirm')discardResults().catch(()=>{});
+});
 const dismissResults=()=>closeResults().catch(()=>{});
 $('close-results').addEventListener('click',dismissResults);
-$('close-result-x').addEventListener('click',dismissResults);
-$('result-dialog').addEventListener('cancel',event=>{event.preventDefault();dismissResults();});
-$('result-dialog').addEventListener('click',event=>{if(event.target!==$('result-dialog'))return;const rect=event.target.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dismissResults();});
+$('result-dialog').addEventListener('cancel',event=>{
+  event.preventDefault();
+  // Browser bisa meneruskan satu Esc ke dua dialog bertumpuk; Esc untuk konfirmasi tidak boleh ikut menyimpan pemenang.
+  if(askJustCancelled){setTimeout(()=>{if(pendingRound)showRound();},0);return;}
+  dismissResults();
+});
 async function spin(){
   if(isLocked())throw new Error('Tunggu hingga undian selesai atau simpan pemenang sebelumnya.');
   if(!$('editor').hidden)throw new Error('Simpan atau batalkan edit daftar kupon terlebih dahulu.');
   if(!$('range-panel').hidden)throw new Error('Terapkan atau batalkan pengaturan rentang nomor kupon terlebih dahulu.');
   if(items.length<count)throw new Error(`Butuh minimal ${count} kupon peserta untuk ${count} pemenang.`);
   setBusy(true);
+  getAudioContext(); // Safari hanya mengizinkan suara kalau dibuka langsung saat tombol ditekan.
+  let stopDrums=null;
   try{
     const data=await api('spin',{revision,requestId:crypto.randomUUID()});
     applyState(data);$('connection-error').hidden=true;
     const mode = getEffectiveMode();
+    const others = pendingRound.results.length - 1;
+    stopDrums = startDrumRoll(mode === 'slot' ? 2.3 + others * .45 : 3.25 + others * 1.15);
     if(mode === 'slot'){
-      $('spin-status').textContent = 'Sedang mengundi pemenang doorprize…';
-      $('spin-label').textContent = 'Mengundi pemenang…';
+      $('spin-status').textContent = 'Rol sedang berputar…';
+      $('spin-label').textContent = 'Mengundi…';
       await animateSlotReels(pendingRound.results);
     } else {
       for(let i=0;i<pendingRound.results.length;i++){
-        $('spin-status').textContent=`Mengundi pemenang ${i+1} dari ${pendingRound.results.length}…`;
-        $('spin-label').textContent=`Pemenang ${i+1} / ${pendingRound.results.length}`;
+        const total=pendingRound.results.length;$('spin-status').textContent=total===1?'Roda sedang berputar…':`Mengundi pemenang ${i+1} dari ${total}…`;
+        $('spin-label').textContent=total===1?'Mengundi…':`Pemenang ${i+1} / ${total}`;
         await animateTo(pendingRound.results[i].index,i===0);
       }
     }
     showRound();celebrate();
     return {results:[...lastResults],count:lastResults.length,awaitingClose:true};
   }catch(error){showError(error);if(pendingRound)showRound();else await loadState();throw error;}
-  finally{setBusy(false);}
+  finally{stopDrums?.();setBusy(false);}
 }
 $('spin-button').addEventListener('click',()=>spin().catch(showError));
 
@@ -1022,11 +1042,13 @@ function registerWheelTools(){
     {name:'clear_wheel_history',title:'Hapus riwayat pemenang',description:'Menghapus riwayat pemenang tanpa mengembalikan item ke roda undian.',inputSchema:{type:'object',properties:{roundId:{type:'string'},all:{type:'boolean'}},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:async input=>clearHistory(input||{all:true})},
     {name:'spin_wheel',title:'Putar roda',description:'Putar roda hingga seluruh hasil muncul bersama di pop-up. Item tetap di roda sampai pop-up ditutup.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:()=>spin()},
     {name:'set_fullscreen',title:'Atur layar penuh',description:'Aktifkan atau nonaktifkan mode layar penuh khusus spin arena.',inputSchema:{type:'object',properties:{active:{type:'boolean'}},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:async input=>{toggleFullscreen(input?.active);return{isFullscreen:isFullscreenActive};}},
-    {name:'close_wheel_results',title:'Tutup hasil dan simpan riwayat',description:'Tutup pop-up hasil yang tampil, hapus semua item terpilih dari roda, dan simpan satu putaran ke riwayat.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:()=>closeResults()}
+    {name:'close_wheel_results',title:'Tutup hasil dan simpan riwayat',description:'Tutup pop-up hasil yang tampil, hapus semua item terpilih dari roda, dan simpan satu putaran ke riwayat.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:()=>closeResults()},
+    {name:'discard_wheel_results',title:'Batalkan hasil putaran',description:'Batalkan hasil yang sedang tampil: tidak ada yang tercatat menang dan semua item tetap di roda.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:()=>discardResults()}
   ];
   for(const tool of registry){try{Promise.resolve(document.modelContext.registerTool(tool,{signal:lifecycle.signal})).catch(()=>{});}catch{}}
   addEventListener('pagehide',()=>lifecycle.abort(),{once:true});
 }
+drawRim();
 refresh();
 registerWheelTools();
 loadState();

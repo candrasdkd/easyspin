@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import worker from '../server/worker.js';
 import { LocalD1 } from '../scripts/sqlite-d1.mjs';
 
@@ -9,6 +10,17 @@ function getDb() {
     db = new LocalD1(dbPath);
   }
   return db;
+}
+
+// Tiap browser mendapat ID acak di cookie HttpOnly. Header identitas dari klien tidak dipercaya karena bisa dipalsukan.
+const SESSION_COOKIE = 'putar_session';
+const UNTRUSTED_HEADERS = new Set(['oai-authenticated-user-id', 'x-user-id']);
+function readSession(cookieHeader = '') {
+  for (const part of String(cookieHeader).split(';')) {
+    const [name, value] = part.trim().split('=');
+    if (name === SESSION_COOKIE && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value || '')) return value;
+  }
+  return null;
 }
 
 export default async function handler(req, res) {
@@ -31,7 +43,7 @@ export default async function handler(req, res) {
     const headers = new Headers();
     if (req.headers) {
       for (const [key, value] of Object.entries(req.headers)) {
-        if (value !== undefined) {
+        if (value !== undefined && !UNTRUSTED_HEADERS.has(key.toLowerCase())) {
           if (Array.isArray(value)) {
             for (const v of value) headers.append(key, v);
           } else {
@@ -47,10 +59,15 @@ export default async function handler(req, res) {
       body: body && body.length > 0 ? body : undefined,
     });
 
-    const user = req.headers?.['oai-authenticated-user-id'] || req.headers?.['x-user-id'] || 'vercel-user';
+    let session = readSession(req.headers?.cookie);
+    if (!session) {
+      session = randomUUID();
+      const secure = url.protocol === 'https:' ? '; Secure' : '';
+      res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${session}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${secure}`);
+    }
     const result = await worker.fetch(request, {
       DB: getDb(),
-      LOCAL_PREVIEW_USER: user,
+      LOCAL_PREVIEW_USER: `web:${session}`,
     });
 
     res.status(result.status);

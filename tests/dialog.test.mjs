@@ -47,7 +47,7 @@ test('all results appear together; every close route archives, and a failed save
   failClose=true;await elements['close-results'].listeners.click();
   assert.equal(elements['result-dialog'].open,true);assert.equal(read().items.length,10);assert.equal(read().history.length,0);
   assert.match(elements['dialog-error'].textContent,/Koneksi/);
-  failClose=false;await elements['close-result-x'].listeners.click();
+  failClose=false;await elements['close-results'].listeners.click();
   assert.equal(elements['result-dialog'].open,false);assert.equal(read().items.length,7);assert.equal(read().history.length,1);
   assert.equal(elements['history'].children.length,1);
   await registry.get('configure_wheel').execute({count:1});
